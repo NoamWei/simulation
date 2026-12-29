@@ -10,7 +10,7 @@
 const INIT_POSITION = 0, INIT_ENERGY = 1, MOVE = 2, DEATH = 3, MUTATION_Q = 4, MUTATION_Q_OCCURS = 6;
 const MUTATION_SIZE = 8, MUTATION_SIZE_OCCURS = 9, MUTATION_SPEED = 12, MUTATION_SPEED_OCCURS = 13;
 const FOOD_ARRIVES = 16, EATING_ORDER = 17, HUNT = 18;
-const FALSE_SIGHT = 19, INIT_GENE = 20, MUTATION_CALL = 24, MUTATION_CALL_OCCURS = 28;
+const FALSE_SIGHT = 19, INIT_GENE = 20, MUTATION_CALL = 24, MUTATION_CALL_OCCURS = 28, MIGRATES = 40;
 
 /** The upper 32 bits of a product of two 32-bit numbers. */
 function high(a, b) {
@@ -457,19 +457,22 @@ class Calls extends PredatorPrey {
     return s;
   }
 
+  block() { return this.config.world.size; } // the edges of a square of so many cells are joined
+
   /** The given creatures by cell, and the cells within `reach` cells of a creature. */
   neighbourhood(chosen, reach) {
-    const { x, y } = this.state, { size } = this.config.world, here = new Map(), r = Math.ceil(reach);
+    const { x, y } = this.state, { size } = this.config.world, block = this.block(), here = new Map(), r = Math.ceil(reach);
     for (const i of chosen) {
       const cell = this.cell(i);
       if (here.has(cell)) here.get(cell).push(i); else here.set(cell, [i]);
     }
-    const near = 2 * r + 1 >= size ? Array.from({ length: size }, (_, k) => k) : Array.from({ length: 2 * r + 1 }, (_, k) => k - r);
-    const short = (d) => (d > size / 2 ? d - size : d < -size / 2 ? d + size : d); // the edges are joined
+    const near = 2 * r + 1 >= block ? Array.from({ length: block }, (_, k) => k) : Array.from({ length: 2 * r + 1 }, (_, k) => k - r);
+    const short = (d) => (d > block / 2 ? d - block : d < -block / 2 ? d + block : d); // the edges are joined
     return (i, visit) => {
       const cx = Math.floor(x[i]), cy = Math.floor(y[i]);
+      const left = Math.floor(cx / block) * block, low = Math.floor(cy / block) * block;
       for (const a of near) for (const b of near) {
-        const members = here.get((cx + a + size) % size * size + (cy + b + size) % size);
+        const members = here.get((left + (cx - left + a + block) % block) * size + low + (cy - low + b + block) % block);
         if (members) for (const m of members) {
           const dx = short(x[m] - x[i]), dy = short(y[m] - y[i]), square = dx * dx + dy * dy;
           if (square <= reach * reach) visit(m, dx, dy, square);
@@ -480,7 +483,7 @@ class Calls extends PredatorPrey {
 
   move(now) {
     const s = this.state, [kind, alarm, calm, response] = s.genes, n = kind.length;
-    const { seed, world: { size }, communication: com, movement } = this.config;
+    const { seed, communication: com, movement } = this.config;
     const all = Array.from(kind.keys()), prey = all.filter((i) => kind[i] === PREY);
     const predators = this.neighbourhood(all.filter((i) => kind[i] !== PREY), com.sight);
     const sees = new Array(n).fill(false);
@@ -507,15 +510,30 @@ class Calls extends PredatorPrey {
     for (let i = 0; i < n; i++) {
       const step = kind[i] === PREY ? movement.prey_step : movement.predator_step;
       normal(seed, MOVE, now, s.ident[i]);
-      s.x[i] = wrap(s.x[i] + (step * U + driftX[i]), size);
-      s.y[i] = wrap(s.y[i] + (step * V + driftY[i]), size);
+      this.travel(i, step * U + driftX[i], step * V + driftY[i], now);
     }
+  }
+
+  travel(i, dx, dy) {
+    const s = this.state, { size } = this.config.world;
+    s.x[i] = wrap(s.x[i] + dx, size);
+    s.y[i] = wrap(s.y[i] + dy, size);
   }
 
   metabolize(eaten) { // paid before the hunt, so a predator gets what is left
     const { energy } = this.state, { cost } = this.config.communication;
     this.loudness.forEach((v, i) => { energy[i] -= cost * v; });
     super.metabolize(eaten);
+    const { rate } = this.config.sharing, [kind] = this.state.genes, total = new Map(), count = new Map();
+    if (!(rate > 0)) return;
+    // Among those that the predators left, after all have paid.
+    const prey = Array.from(kind.keys()).filter((i) => kind[i] === PREY && !this.caught[i]);
+    for (const i of prey) {
+      const cell = this.cell(i);
+      total.set(cell, (total.get(cell) ?? 0) + energy[i]);
+      count.set(cell, (count.get(cell) ?? 0) + 1);
+    }
+    for (const i of prey) energy[i] += rate * (total.get(this.cell(i)) / count.get(this.cell(i)) - energy[i]);
   }
 
   inherit(genome, ident, now) {
@@ -530,6 +548,27 @@ class Calls extends PredatorPrey {
   }
 }
 
+// --- Experiment 007: islands ---------------------------------------------------------------------
+
+class Islands extends Calls {
+  block() { return this.config.world.size / this.config.world.islands_across; }
+
+  travel(i, dx, dy, now) {
+    const s = this.state, { seed, world: { islands_across: across }, movement: { migration } } = this.config, block = this.block();
+    let a = Math.floor(s.x[i] / block), b = Math.floor(s.y[i] / block);
+    const u = wrap(s.x[i] - a * block + dx, block), v = wrap(s.y[i] - b * block + dy, block);
+    draw(seed, MIGRATES, now, s.ident[i]);
+    if (across > 1 && U < migration) {
+      const islands = across * across, to = (a * across + b + 1 + Math.floor(V * (islands - 1))) % islands;
+      a = Math.floor(to / across);
+      b = to % across;
+    }
+    const within = (island, place) => (island * block + place < (island + 1) * block ? island * block + place : island * block);
+    s.x[i] = within(a, u);
+    s.y[i] = within(b, v);
+  }
+}
+
 export const MODELS = {
   "food-specialization": FoodSpecialization,
   "size-speed": SizeSpeed,
@@ -537,5 +576,6 @@ export const MODELS = {
   "wide-body": WideBody,
   "predator-prey": PredatorPrey,
   "calls": Calls,
+  "islands": Islands,
 };
 export const simulate = (config, state) => new MODELS[config.model](config, state);

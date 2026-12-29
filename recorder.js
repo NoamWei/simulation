@@ -64,7 +64,7 @@ class Recorded {
     const known = new Map(s.ident.map((id, i) => [id, { parent: s.parent[i], born: s.born[i], genes: s.genes.map((g) => g[i]) }]));
     const frames = [frameOf(sim, null)], happened = [[]];
     const begin = s.step;
-    const trace = ["predator-prey", "calls"].includes(this.config.model) ? [numbersOf(sim)] : null;
+    const trace = ["predator-prey", "calls", "islands"].includes(this.config.model) ? [numbersOf(sim)] : null;
     let starved = 0, deaths = 0;
     while (frames.length <= FRAMES && performance.now() < until && alive()) {
       const events = [];
@@ -105,7 +105,7 @@ class Recorded {
     this.keep(sim, children);
     return {
       start: begin, stride, crowded: sim.state.ident.length > this.crowded, crowded_at: this.crowded, deaths, starved,
-      size: this.config.world.size, food_top: this.config.resources.capacity * 1.8, creatures, frames,
+      size: this.config.world.size, ...(sim.block && { block: sim.block() }), food_top: this.config.resources.capacity * 1.8, creatures, frames,
       ...(trace && { trace }),
     };
   }

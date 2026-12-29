@@ -71,6 +71,8 @@ LOOKS.calls = {
   food: [30, 105, 45],
 };
 
+LOOKS.islands = LOOKS.calls;
+
 /** A square around (x, y) in cells, also where it reaches over an edge of the world. */
 export function drawBody(g, width, size, x, y, side) {
   const scale = width / size, half = side / 2;

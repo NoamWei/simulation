@@ -116,7 +116,13 @@ function failed(error, action) {
 }
 
 const wrap = (v, size) => ((v % size) + size) % size;
-function between(a, b, t, size) { // the short way round: the edges of the world are joined
+function between(a, b, t, size, block = size) {
+  // Someone who went to another island does not walk there.
+  const corner = Math.floor(a / block) * block;
+  if (Math.floor(b / block) * block !== corner) return a;
+  return corner + shortWay(a - corner, b - corner, t, block);
+}
+function shortWay(a, b, t, size) { // the short way round: the edges of the world are joined
   let d = b - a;
   if (d > size / 2) d -= size; else if (d < -size / 2) d += size;
   return wrap(a + d * t, size);
@@ -140,6 +146,13 @@ function drawWorld() {
     g.fillRect(cx * cell, width - (cy + 1) * cell, cell - 0.5, cell - 0.5);
   }
 
+  if (world.block < size) { // the shores of the islands
+    g.strokeStyle = "#dfe8f0"; g.lineWidth = 2;
+    g.beginPath();
+    for (let at = world.block; at < size; at += world.block) { g.moveTo(at * cell, 0); g.lineTo(at * cell, width); g.moveTo(0, at * cell); g.lineTo(width, at * cell); }
+    g.stroke();
+  }
+
   if (stride === 1 && f.at.has(followed)) { // where it has been
     g.fillStyle = "#fff";
     for (let k = Math.max(0, now - 25); k <= now; k++) {
@@ -156,8 +169,8 @@ function drawWorld() {
   order.forEach((i) => {
     const id = f.id[i];
     const j = t ? next.at.get(id) : undefined;
-    const x = X(j === undefined ? f.x[i] : between(f.x[i], next.x[j], t, size));
-    const y = Y(j === undefined ? f.y[i] : between(f.y[i], next.y[j], t, size));
+    const x = X(j === undefined ? f.x[i] : between(f.x[i], next.x[j], t, size, world.block));
+    const y = Y(j === undefined ? f.y[i] : between(f.y[i], next.y[j], t, size, world.block));
     const c = creatures[id], r = look.width ? Math.max(1, c.width * cell / 2) : base * look.radius(c.genes);
     const grown = stride === 1 && c.parent >= 0 ? Math.min(1, 0.4 + 0.6 * (step - c.born) / 6) : 1;
     g.fillStyle = colorOf(page().model, c.genes, c.width);
