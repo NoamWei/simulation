@@ -184,13 +184,6 @@ function drawWorld() {
       g.lineWidth = close ? 2 : 1.3;
       g.beginPath(); g.arc(x, y, r * grown + g.lineWidth, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, f.energy[i] / c.threshold)); g.stroke();
     }
-    if (stride === 1 && f.loudness?.[i] > 0.05) { // a call spreads and fades until the next step
-      const spread = playing ? step - f.step : 0.5;
-      g.strokeStyle = "#fff"; g.lineWidth = 1.5;
-      g.globalAlpha = 0.8 * f.loudness[i] * (1 - 0.7 * spread);
-      g.beginPath(); g.arc(x, y, r + 3 + cell * 0.6 * spread, 0, 7); g.stroke();
-      g.globalAlpha = 1;
-    }
     if (id === followed) {
       g.strokeStyle = "#fff"; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, r + 7, 0, 7); g.stroke();
