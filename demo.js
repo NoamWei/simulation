@@ -250,6 +250,37 @@ function follow(id) {
   drawn = -1;
 }
 
+/** What matters most about the followed creature, over a corner of the world. */
+function showCard() {
+  const card = $("card");
+  card.hidden = followed === null;
+  if (card.hidden) return;
+  const f = world.frames[frameNow()], c = world.creatures[followed], i = f.at.get(followed);
+  const make = (tag, text = "") => { const e = document.createElement(tag); e.textContent = text; return e; };
+  const line = (name, value) => { const p = make("p"), v = make("span", value); v.dir = "ltr"; p.append(make("span", name), v); return p; }; // ltr keeps a minus before its number
+  const head = make("div"), dot = make("i"), text = $("card-text");
+  head.className = "head";
+  if (c) dot.style.background = colorOf(page().model, c.genes, c.width);
+  head.append(dot, make("span", `יצור ${followed}`));
+  if (!c || i === undefined) { text.replaceChildren(head, line("כבר לא חי", ""), make("div", log.at(-1) ?? "")); return; }
+  // It leaves the corner in which the creature is.
+  const left = f.y[i] > world.size / 2 && f.x[i] < world.size / 2;
+  card.style.left = left ? "auto" : "6px";
+  card.style.right = left ? "6px" : "auto";
+  const meter = make("div"), fill = make("i");
+  meter.className = "meter";
+  fill.style.width = `${Math.min(100, 100 * f.energy[i] / c.threshold)}%`;
+  meter.append(fill);
+  const rows = (page().brief ?? page().traits)(c.genes, c);
+  if (f.loudness && !c.genes[0]) rows.push(["קורא עכשיו", f.loudness[i].toFixed(2)]);
+  if (f.digesting?.[i]) rows.push(["מעכל עוד", f.digesting[i]]);
+  rows.push(["אנרגיה", `${Math.round(100 * f.energy[i] / c.threshold)}%`]);
+  text.replaceChildren(head, ...rows.map(([name, value]) => line(name, value)), meter,
+    line("גיל", number(f.step - c.born)), line("צאצאים", childrenOf(c)));
+}
+
+const childrenOf = (c) => c.children + world.frames.slice(0, frameNow() + 1).flatMap((x) => x.born).filter((id) => world.creatures[id].parent === followed).length;
+
 function showCreature() {
   const f = world.frames[frameNow()], c = world.creatures[followed], i = f.at.get(followed);
   const make = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
@@ -274,8 +305,7 @@ function showCreature() {
     meter.className = "meter";
     fill.style.width = `${Math.min(100, 100 * f.energy[i] / c.threshold)}%`;
     meter.append(fill);
-    const born = world.frames.slice(0, frameNow() + 1).flatMap((x) => x.born).filter((id) => world.creatures[id].parent === followed).length;
-    const rows = [...page().traits(c.genes, c), ["גיל", `${number(f.step - c.born)} צעדים`], ["צאצאים", c.children + born]];
+    const rows = [...page().traits(c.genes, c), ["גיל", `${number(f.step - c.born)} צעדים`], ["צאצאים", childrenOf(c)]];
     if (f.step > world.start && c.born !== f.step) rows.push(["בצעד האחרון", `${page().ate(f.eaten.map((meals) => meals[i]), c.genes)}, שילם ${c.upkeep.toFixed(3)}`]);
     if (f.digesting?.[i]) rows.push(["מעכל עוד", `${f.digesting[i]} צעדים`]);
     if (f.loudness?.[i]) rows.push(["קרא עכשיו", `בעוצמה ${f.loudness[i].toFixed(2)}`]);
@@ -327,6 +357,7 @@ function tick(time) {
     : `צעד ${number(f.step)}, ${number(n)} יצורים`;
   drawHistory();
   showCreature();
+  showCard(); // after the log, which it quotes
 }
 
 $("world").onclick = (event) => {
@@ -346,6 +377,7 @@ function setPlaying(on) { playing = on; $("play").textContent = on ? "השהיה
 function restart() { reached = 0; columns = []; trace = []; every = SAMPLE; follow(null); setPlaying(true); go(0); }
 $("play").onclick = () => setPlaying(!playing);
 $("again").onclick = restart;
+$("unfollow").onclick = () => follow(null);
 $("world-choice").onchange = () => { moved = {}; showKnobs(); restart(); };
 $("defaults").onclick = () => { moved = {}; showKnobs(); restart(); };
 $("luck").onclick = () => { seed = (seed + 1) % 10; restart(); };

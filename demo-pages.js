@@ -25,6 +25,7 @@ export const PAGES = {
       "mutation.std": ["גודל המוטציות", ""],
     },
     child: ([q]) => `q = ${q.toFixed(2)}`,
+    brief: ([q]) => [["הגן q", q.toFixed(2)]], // for the small card over the world
     traits: ([q]) => [["q", `${q.toFixed(2)}, ${q > 0.6 ? "טוב יותר ב-A" : q < 0.4 ? "טוב יותר ב-B" : "אוכל את שניהם"}`]],
     ate: ([a, b]) => `אכל ${a.toFixed(3)} מ-A ו-${b.toFixed(3)} מ-B`,
     legend: 'כל עיגול הוא יצור. הצבע הוא הגן q: <i class="gradient" style="transform: scaleX(-1)"></i> מכחול (אוכל רק A) דרך לבן (גם וגם) עד כתום (אוכל רק B). הקשת סביבו היא האנרגיה, וכשהיא מתמלאת הוא מתרבה. הרקע הוא המזון שנשאר במשבצת: כחול A, כתום B.',
@@ -64,6 +65,7 @@ export const PAGES = {
       "population.initial_speed": ["מהירות בהתחלה", ""],
     },
     child: ([size, speed]) => `גודל ${size.toFixed(2)} ומהירות ${speed.toFixed(2)}`,
+    brief: ([size, speed]) => [["גודל", size.toFixed(2)], ["מהירות", speed.toFixed(2)]],
     traits: ([size, speed]) => [["גודל", size.toFixed(2)], ["מהירות", `${speed.toFixed(2)} משבצות לצעד`]],
     ate: ([food]) => `אכל ${food.toFixed(3)}`,
     legend: 'כל עיגול הוא יצור. גודל העיגול הוא גודל הגוף, והצבע הוא המהירות: מאיטי (כהה) <i class="gradient speed" style="transform: scaleX(-1)"></i> עד מהיר (בהיר). הקשת סביבו היא האנרגיה, וכשהיא מתמלאת הוא מתרבה. הרקע הכחול הוא המזון שנשאר במשבצת.',
@@ -127,6 +129,7 @@ Object.assign(PAGES, {
       const w = creatures.map((c) => c.width);
       return `עכשיו: גדולים (רוחב מעל 2) ${quarter(w, (v) => v > 2)}, בינוניים ${quarter(w, (v) => v >= 1 && v <= 2)}, קטנים (רוחב מתחת ל-1) ${quarter(w, (v) => v < 1)}.`;
     },
+    brief: ([size, speed], c) => [["גודל", size.toFixed(2)], ["רוחב", c.width.toFixed(2)], ["מהירות", speed.toFixed(2)]],
     traits: ([size, speed], c) => [["גודל", size.toFixed(2)], ["רוחב", `${c.width.toFixed(2)} משבצות`], ["מהירות", `${speed.toFixed(2)} משבצות לצעד`]],
     knobs: {
       ...PAGES["003"].knobs,
@@ -267,6 +270,7 @@ Object.assign(PAGES, {
       "population.initial_response": ["בהתחלה: תגובה לקריאה", "מינוס 1: בורחים ממנה. 1: נמשכים אליה. לא משפיע כשהגנים אקראיים לגמרי"],
     },
     child: ([kind, alarm, calm, response]) => (kind ? "טורף כמוהו" : `קריאות ${alarm.toFixed(2)} ו-${calm.toFixed(2)}, תגובה ${response.toFixed(2)}`),
+    brief: ([kind, alarm, calm, response]) => (kind ? [["מין", "טורף"]] : [["קריאה כשיש טורף", alarm.toFixed(2)], ["קריאה כשאין", calm.toFixed(2)], ["תגובה", response.toFixed(2)]]),
     traits: ([kind, alarm, calm, response]) => (kind ? [["מין", "טורף"]] : [
       ["מין", "נטרף"], ["קורא כשרואה טורף", alarm.toFixed(2)], ["קורא כשלא רואה", calm.toFixed(2)], ["תגובה", `${response.toFixed(2)}, ${towards(response)}`],
     ]),

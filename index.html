@@ -26,6 +26,10 @@
   .side section, .stage section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
   .stage { display: grid; gap: 10px; justify-items: center; }
   .choices { display: flex; flex-wrap: wrap; gap: 8px 16px; width: 100%; }
+  /* A long name of a world must not make the page wider than a phone. */
+  .stage, .choices label { grid-template-columns: minmax(0, 1fr); }
+  .choices label { min-width: 0; }
+  .choices select { width: 100%; }
   .choices label { display: grid; gap: 3px; color: var(--quiet); font-size: 13px; flex: 1 1 130px; }
   select, button { min-height: 44px; font-size: 16px; }
   #world { width: min(100%, calc(100vh - 270px)); min-width: min(100%, 300px); cursor: pointer; border-radius: 6px; }
@@ -53,7 +57,15 @@
   @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); padding: 12px; } #world { width: 100%; } }
   /* A phone on its side: the whole world fits the height. */
   @media (max-width: 950px) and (max-height: 500px) { #world { width: min(100%, calc(100vh - 16px)); min-width: 0; } }
+  @media (max-width: 600px) { .choices label { flex-basis: 100%; } } /* names of worlds are long */
   .screen { position: relative; width: 100%; display: grid; justify-items: center; }
+  #card { position: absolute; top: 6px; width: 142px; padding: 6px 8px; background: #000c; border: 1px solid #5a5a5a; border-radius: 8px; font-size: 12px; line-height: 1.45; pointer-events: none; }
+  #card .head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  #card .head i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  #card button { min-height: 32px; min-width: 32px; position: absolute; top: 0; left: 0; padding: 0; border: 0; background: none; font-size: 18px; pointer-events: auto; }
+  #card .meter { height: 6px; margin: 3px 0; }
+  #card p { margin: 0; display: flex; justify-content: space-between; gap: 6px; }
+  #card p span:last-child { font-variant-numeric: tabular-nums; }
   #notice { position: absolute; top: 12px; max-width: min(90%, 460px); padding: 10px 14px; background: #000d; border: 1px solid #474747; border-radius: 8px; text-align: center; pointer-events: none; }
 </style>
 </head>
@@ -79,7 +91,7 @@
         </select>
       </label>
     </div>
-    <div class="screen"><canvas id="world" aria-label="העולם הקטן: מזון ויצורים"></canvas><div id="notice" role="status" hidden></div></div>
+    <div class="screen"><canvas id="world" aria-label="העולם הקטן: מזון ויצורים"></canvas><div id="notice" role="status" hidden></div><div id="card" hidden><button id="unfollow" aria-label="להפסיק לעקוב">×</button><div id="card-text"></div></div></div>
     <div class="play"><button id="play" class="primary">השהיה</button><button id="again">מההתחלה</button><span id="clock" role="status">טוען</span></div>
     <input id="time" type="range" min="0" max="1" step="1" value="0" dir="ltr" aria-label="חזרה לרגעים האחרונים">
     <section>
