@@ -171,6 +171,13 @@ function drawWorld() {
       g.lineWidth = close ? 2 : 1.3;
       g.beginPath(); g.arc(x, y, r * grown + g.lineWidth, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, f.energy[i] / c.threshold)); g.stroke();
     }
+    if (stride === 1 && f.loudness?.[i] > 0.05) { // a call spreads and fades until the next step
+      const spread = playing ? step - f.step : 0.5;
+      g.strokeStyle = "#fff"; g.lineWidth = 1.5;
+      g.globalAlpha = 0.8 * f.loudness[i] * (1 - 0.7 * spread);
+      g.beginPath(); g.arc(x, y, r + 3 + cell * 0.6 * spread, 0, 7); g.stroke();
+      g.globalAlpha = 1;
+    }
     if (id === followed) {
       g.strokeStyle = "#fff"; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, r + 7, 0, 7); g.stroke();
@@ -201,8 +208,9 @@ function drawLines() {
       if (points.length) { g.fillStyle = "#fff"; g.beginPath(); g.arc(...points.at(-1), 4, 0, 7); g.fill(); }
       return;
     }
-    const { g, X, Y } = plot(canvas, [from, now], niceTop(Math.max(c.least ?? 1, ...shown.flatMap((p) => c.lines.map(([k]) => p[k])))));
-    for (const [k, color] of c.lines) stroke(g, shown.map((p) => [X(p[0]), Y(p[k])]), color);
+    const [low, high] = c.range ?? [0, niceTop(Math.max(c.least ?? 1, ...shown.flatMap((p) => c.lines.map(([k]) => p[k]))))], top = high - low;
+    const { g, X, Y } = plot(canvas, [from, now], top, [0, top / 2, top], (v) => short(v + low));
+    for (const [k, color] of c.lines) stroke(g, shown.map((p) => [X(p[0]), Y(p[k] - low)]), color);
   });
   $("groups").textContent = page().summary(upTo.slice(-SEEN / 10));
 }
@@ -270,6 +278,7 @@ function showCreature() {
     const rows = [...page().traits(c.genes, c), ["גיל", `${number(f.step - c.born)} צעדים`], ["צאצאים", c.children + born]];
     if (f.step > world.start && c.born !== f.step) rows.push(["בצעד האחרון", `${page().ate(f.eaten.map((meals) => meals[i]), c.genes)}, שילם ${c.upkeep.toFixed(3)}`]);
     if (f.digesting?.[i]) rows.push(["מעכל עוד", `${f.digesting[i]} צעדים`]);
+    if (f.loudness?.[i]) rows.push(["קרא עכשיו", `בעוצמה ${f.loudness[i].toFixed(2)}`]);
     for (const [name, value] of rows) list.append(make("dt", name), make("dd", value));
     $("creature").replaceChildren(quiet(`אנרגיה: ${f.energy[i].toFixed(2)} מתוך ${c.threshold.toFixed(2)}`), meter, list);
   }

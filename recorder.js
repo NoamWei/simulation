@@ -2,7 +2,7 @@
 import { simulate } from "./engine.js";
 
 const FRAMES = 120, SECONDS = 1.5, REMEMBERED = 8, CROWDED = 4000, WORLDS = 2;
-const TRACE_EVERY = 10; // steps between the points of the charts of Experiment 005
+const TRACE_EVERY = 10; // steps between the points of the charts of Experiments 005 and 006
 const PAUSE = 40; // ms of computing before looking whether anyone still waits
 const round = (v, digits) => Math.round(v * 10 ** digits) / 10 ** digits;
 
@@ -64,7 +64,7 @@ class Recorded {
     const known = new Map(s.ident.map((id, i) => [id, { parent: s.parent[i], born: s.born[i], genes: s.genes.map((g) => g[i]) }]));
     const frames = [frameOf(sim, null)], happened = [[]];
     const begin = s.step;
-    const trace = this.config.model === "predator-prey" ? [numbersOf(sim)] : null;
+    const trace = ["predator-prey", "calls"].includes(this.config.model) ? [numbersOf(sim)] : null;
     let starved = 0, deaths = 0;
     while (frames.length <= FRAMES && performance.now() < until && alive()) {
       const events = [];
@@ -81,6 +81,10 @@ class Recorded {
         if (!alive()) break;
       }
       frames.push(frameOf(sim, new Map(eaters.map((id, i) => [id, event.eaten.map((e) => e[i])]))));
+      if (sim.loudness) {
+        const called = new Map(eaters.map((id, i) => [id, sim.loudness[i]]));
+        frames.at(-1).loudness = frames.at(-1).id.map((id) => called.get(id) ?? 0);
+      }
       happened.push(events);
     }
 
@@ -107,10 +111,12 @@ class Recorded {
   }
 }
 
-/** Step, prey, predators, and mean grass in a cell. */
+/** Step, prey, predators, mean grass in a cell, and the mean of every gene of the prey. */
 function numbersOf({ state: s }) {
   const predators = s.genes[0].filter((kind) => kind).length, [grass] = s.food;
-  return [s.step, s.ident.length - predators, predators, round(grass.reduce((a, b) => a + b, 0) / grass.length, 4)];
+  const prey = s.ident.length - predators, [kind, ...genes] = s.genes; // those of predators are left out
+  const means = genes.map((g) => round(g.reduce((sum, v, i) => sum + (kind[i] ? 0 : v), 0) / Math.max(1, prey), 4));
+  return [s.step, prey, predators, round(grass.reduce((a, b) => a + b, 0) / grass.length, 4), ...means];
 }
 
 function frameOf(sim, eaten) {

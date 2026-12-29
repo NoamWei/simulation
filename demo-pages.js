@@ -1,6 +1,6 @@
 // What the demo says about each experiment. The worlds themselves are in viewer/demo.py.
 // To add an experiment, add an entry to both; the older ones stay as they are.
-import { dietColor, colorOf, KINDS } from "./draw.js";
+import { CALLS, dietColor, colorOf, KINDS } from "./draw.js";
 
 const share = (all, test) => `${Math.round((100 * all.filter(test).length) / Math.max(1, all.length))}%`;
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
@@ -226,5 +226,59 @@ Object.assign(PAGES, {
       "מתרבה אם צבר 2.0 אנרגיה. הצאצא זהה להורה: בניסוי הזה אין מוטציות ואין אבולוציה.",
     ],
     difference: "רק הגודל: 32 על 32 משבצות ולא 64 על 64, ולכן גם רבע מהיצורים. בעולם קטן קל יותר להיכחד במקרה. שאר הערכים זהים, כל עוד לא שינית אותם כאן.",
+  },
+});
+
+const towards = (response) => (response < -0.05 ? "מתרחק מקריאות" : response > 0.05 ? "נמשך לקריאות" : "כמעט לא מגיב לקריאות");
+Object.assign(PAGES, {
+  "006": {
+    model: "calls",
+    lines: true,
+    worlds: [
+      ["language", "מתחילים עם שפה: קוראים רק כשרואים טורף"],
+      ["frozen", "אותה שפה, בלי אבולוציה: אי אפשר לרמות"],
+      ["deaf", "אותה שפה, אבל כולם חירשים"],
+      ["random", "מתחילים בלי שפה: גנים אקראיים"],
+      ["family", "משפחות נשארות קרוב, וקריאה יקרה"],
+      ["family_lot", "להשוואה: אותו דבר, אבל האזעקה בהגרלה ולא מספרת כלום"],
+    ],
+    charts: [
+      { label: "כמה נטרפים (כחול) וטורפים (אדום), ב-5,000 הצעדים האחרונים", lines: [[1, KINDS.prey], [2, KINDS.predator]] },
+      { label: "עוצמת הקריאה, בממוצע: כשרואים טורף (כתום) וכשלא רואים (צהוב). ככל שהקווים רחוקים, הקריאה מספרת יותר", lines: [[4, CALLS.alarm], [5, CALLS.calm]], range: [0, 1] },
+      { label: "התגובה לקריאה, בממוצע: למטה בורחים ממנה, למעלה נמשכים אליה", lines: [[6, CALLS.response]], range: [-1, 1] },
+    ],
+    summary: (points) => {
+      if (!points.length) return "";
+      const [, prey, predators, , alarm, calm, response] = points.at(-1), now = `עכשיו: ${prey} נטרפים, ${predators} טורפים.`;
+      if (!prey) return now;
+      return `${now} נטרף ממוצע קורא בעוצמה ${alarm.toFixed(2)} כשהוא רואה טורף ו-${calm.toFixed(2)} כשהוא לא רואה, ו${towards(response)} (${response.toFixed(2)}).`;
+    },
+    knobs: {
+      ...PAGES["005"].knobs,
+      "resources.capacity": ["כמה עשב נכנס במשבצת", ""],
+      "communication.cost": ["מחיר הקריאה", "אנרגיה לקריאה בעוצמה מלאה. בלי קריאה, צעד עולה לנטרף 0.03"],
+      "communication.reaction_step": ["כמה אפשר לזוז בגלל קריאה", "במשבצות. 0: כולם חירשים"],
+      "communication.sight": ["מאיזה מרחק רואים טורף", "במשבצות"],
+      "communication.hearing": ["מאיזה מרחק שומעים קריאה", "במשבצות"],
+      "mutation.std": ["גודל המוטציות", "0: אין אבולוציה"],
+      "population.initial_variety": ["כמה אקראיים הגנים בהתחלה", "0: כולם מתחילים עם שלושת הגנים שלמטה. 1: גנים אקראיים לגמרי"],
+      "population.initial_alarm": ["בהתחלה: קריאה כשרואים טורף", "לא משפיע כשהגנים אקראיים לגמרי"],
+      "population.initial_calm": ["בהתחלה: קריאה כשלא רואים טורף", "לא משפיע כשהגנים אקראיים לגמרי"],
+      "population.initial_response": ["בהתחלה: תגובה לקריאה", "מינוס 1: בורחים ממנה. 1: נמשכים אליה. לא משפיע כשהגנים אקראיים לגמרי"],
+    },
+    child: ([kind, alarm, calm, response]) => (kind ? "טורף כמוהו" : `קריאות ${alarm.toFixed(2)} ו-${calm.toFixed(2)}, תגובה ${response.toFixed(2)}`),
+    traits: ([kind, alarm, calm, response]) => (kind ? [["מין", "טורף"]] : [
+      ["מין", "נטרף"], ["קורא כשרואה טורף", alarm.toFixed(2)], ["קורא כשלא רואה", calm.toFixed(2)], ["תגובה", `${response.toFixed(2)}, ${towards(response)}`],
+    ]),
+    ate: PAGES["005"].ate,
+    legend: `העיגולים הקטנים הם נטרפים. <b style="color:${KINDS.prey}">כחול</b> כמעט לא קורא כשאין טורף, ו<b style="color:${CALLS.calm}">צהוב</b> קורא גם אז. <b style="color:${KINDS.predator}">אדום וגדול</b> הוא טורף, וירוק הוא עשב. במהירות של 4 או 20 צעדים בשנייה, טבעת לבנה שמתפשטת היא קריאה, והקשת הירוקה סביב יצור היא האנרגיה.`,
+    rules: [
+      "כל נטרף מסתכל אם יש טורף במרחק של עד 0.7 משבצת, וקורא בעוצמה שהגנים שלו קובעים: גן אחד למקרה שהוא רואה טורף וגן אחד למקרה שלא. קריאה עולה אנרגיה ונמשכת צעד אחד.",
+      "כולם זזים בכיוון אקראי. נטרף ששומע אחרים, עד 2 משבצות ממנו, זז גם לכיוון שלהם או הרחק מהם, לפי גן שלישי. לכל היותר משבצת אחת.",
+      "מי שרואה טורף לא יכול לברוח בעצמו, כדי שנראה רק מה הקריאות עושות. הטורפים לא רואים, לא שומעים ולא מתפתחים.",
+      "אוכלים, צדים, משלמים, מתים ומתרבים כמו בניסוי 005.",
+      "צאצא של נטרף מקבל את שלושת הגנים כמעט זהים. שום חוק לא אומר מה המשמעות של קריאה.",
+    ],
+    difference: "עוד אין ניסוי מלא. זה עולם קטן לצפייה: 40 על 40 משבצות. הטורפים והנטרפים כאן איטיים יותר מאשר ב-005, כי כשהטורף מהיר האזהרה מגיעה מאוחר מדי.",
   },
 });

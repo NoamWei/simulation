@@ -10,6 +10,7 @@
 const INIT_POSITION = 0, INIT_ENERGY = 1, MOVE = 2, DEATH = 3, MUTATION_Q = 4, MUTATION_Q_OCCURS = 6;
 const MUTATION_SIZE = 8, MUTATION_SIZE_OCCURS = 9, MUTATION_SPEED = 12, MUTATION_SPEED_OCCURS = 13;
 const FOOD_ARRIVES = 16, EATING_ORDER = 17, HUNT = 18;
+const FALSE_SIGHT = 19, INIT_GENE = 20, MUTATION_CALL = 24, MUTATION_CALL_OCCURS = 28;
 
 /** The upper 32 bits of a product of two 32-bit numbers. */
 function high(a, b) {
@@ -438,11 +439,103 @@ class PredatorPrey extends World {
   inherit(genome) { return genome; } // nothing evolves here
 }
 
+// --- Experiment 006: prey that call ---------------------------------------------------------------
+
+const GENES_006 = [[1, 0], [2, 0], [3, -1]]; // alarm, calm, response: place in the genome, lowest value
+
+class Calls extends PredatorPrey {
+  founderGenome() {
+    const pop = this.config.population;
+    return [PREY, pop.initial_alarm, pop.initial_calm, pop.initial_response];
+  }
+  founders() {
+    const s = super.founders(), { seed, population: pop } = this.config, variety = pop.initial_variety;
+    for (let i = 0; i < s.ident.length; i++) GENES_006.forEach(([gene, low], k) => {
+      s.genes[gene][i] = s.genes[0][i] === PREY
+        ? (1 - variety) * s.genes[gene][i] + variety * (low + (1 - low) * uniform(seed, INIT_GENE + k, 0, i)) : 0;
+    });
+    return s;
+  }
+
+  /** The given creatures by cell, and the cells within `reach` cells of a creature. */
+  neighbourhood(chosen, reach) {
+    const { x, y } = this.state, { size } = this.config.world, here = new Map(), r = Math.ceil(reach);
+    for (const i of chosen) {
+      const cell = this.cell(i);
+      if (here.has(cell)) here.get(cell).push(i); else here.set(cell, [i]);
+    }
+    const near = 2 * r + 1 >= size ? Array.from({ length: size }, (_, k) => k) : Array.from({ length: 2 * r + 1 }, (_, k) => k - r);
+    const short = (d) => (d > size / 2 ? d - size : d < -size / 2 ? d + size : d); // the edges are joined
+    return (i, visit) => {
+      const cx = Math.floor(x[i]), cy = Math.floor(y[i]);
+      for (const a of near) for (const b of near) {
+        const members = here.get((cx + a + size) % size * size + (cy + b + size) % size);
+        if (members) for (const m of members) {
+          const dx = short(x[m] - x[i]), dy = short(y[m] - y[i]), square = dx * dx + dy * dy;
+          if (square <= reach * reach) visit(m, dx, dy, square);
+        }
+      }
+    };
+  }
+
+  move(now) {
+    const s = this.state, [kind, alarm, calm, response] = s.genes, n = kind.length;
+    const { seed, world: { size }, communication: com, movement } = this.config;
+    const all = Array.from(kind.keys()), prey = all.filter((i) => kind[i] === PREY);
+    const predators = this.neighbourhood(all.filter((i) => kind[i] !== PREY), com.sight);
+    const sees = new Array(n).fill(false);
+    for (const i of prey) predators(i, () => { sees[i] = true; });
+    if (com.sees === "random" && prey.length) {
+      const share = sees.filter((v) => v).length / prey.length;
+      for (const i of prey) sees[i] = uniform(seed, FALSE_SIGHT, now, s.ident[i]) < share;
+    }
+    const loudness = this.loudness = kind.map((k, i) => (k !== PREY ? 0 : sees[i] ? alarm[i] : calm[i]));
+    const calls = this.neighbourhood(prey.filter((i) => loudness[i] > 0), com.hearing);
+    const driftX = new Array(n).fill(0), driftY = new Array(n).fill(0);
+    if (com.reaction_step > 0) for (const i of prey) {
+      let px = 0, py = 0;
+      calls(i, (m, dx, dy, square) => {
+        if (m === i || square === 0) return; // a newborn stands exactly on its parent
+        const distance = Math.sqrt(square);
+        px += loudness[m] * dx / distance;
+        py += loudness[m] * dy / distance;
+      });
+      const length = Math.sqrt(px * px + py * py), scale = com.reaction_step * response[i];
+      driftX[i] = scale * (px / (1 + length));
+      driftY[i] = scale * (py / (1 + length));
+    }
+    for (let i = 0; i < n; i++) {
+      const step = kind[i] === PREY ? movement.prey_step : movement.predator_step;
+      normal(seed, MOVE, now, s.ident[i]);
+      s.x[i] = wrap(s.x[i] + (step * U + driftX[i]), size);
+      s.y[i] = wrap(s.y[i] + (step * V + driftY[i]), size);
+    }
+  }
+
+  metabolize(eaten) { // paid before the hunt, so a predator gets what is left
+    const { energy } = this.state, { cost } = this.config.communication;
+    this.loudness.forEach((v, i) => { energy[i] -= cost * v; });
+    super.metabolize(eaten);
+  }
+
+  inherit(genome, ident, now) {
+    if (genome[0] !== PREY) return genome;
+    const { seed, mutation: { probability, std } } = this.config, child = genome.slice();
+    GENES_006.forEach(([gene, low], k) => {
+      let unit = (genome[gene] - low) / (1 - low);
+      if (uniform(seed, MUTATION_CALL_OCCURS + k, now, ident) < probability) unit = reflect(unit + std * normal(seed, MUTATION_CALL + k, now, ident));
+      child[gene] = low + (1 - low) * unit;
+    });
+    return child;
+  }
+}
+
 export const MODELS = {
   "food-specialization": FoodSpecialization,
   "size-speed": SizeSpeed,
   "moving-body": MovingBody,
   "wide-body": WideBody,
   "predator-prey": PredatorPrey,
+  "calls": Calls,
 };
 export const simulate = (config, state) => new MODELS[config.model](config, state);

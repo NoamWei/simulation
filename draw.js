@@ -62,6 +62,15 @@ LOOKS["predator-prey"] = {
   food: [30, 105, 45],
 };
 
+// Experiment 006: prey are coloured by how loudly they call when they see no predator.
+export const CALLS = { alarm: "#ff9f6b", calm: "#ffd84a", response: "#c79bff" };
+LOOKS.calls = {
+  level: ([kind, , calm]) => (kind ? LEVELS - 1 : Math.round(calm * (LEVELS - 2))),
+  colors: Array.from({ length: LEVELS }, (_, i) => (i === LEVELS - 1 ? KINDS.predator : `rgb(${mix([111, 179, 255], [255, 216, 74], i / (LEVELS - 2))})`)),
+  radius: ([kind]) => (kind ? 1.6 : 1),
+  food: [30, 105, 45],
+};
+
 /** A square around (x, y) in cells, also where it reaches over an edge of the world. */
 export function drawBody(g, width, size, x, y, side) {
   const scale = width / size, half = side / 2;
