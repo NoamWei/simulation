@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>ניסויים</title>
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="manifest" href="./manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ניסויים">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="stylesheet" href="./style.css">
+<style>
+  body { font-size: 15px; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button, select, input { touch-action: manipulation; }
+  main { max-width: 1040px; margin: 0 auto; grid-template-columns: minmax(0, 1fr) 340px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; }
+  a { color: #7db8ff; }
+  .top { grid-column: 1 / -1; display: grid; gap: 4px; }
+  .top p { margin: 0; }
+  .side { display: grid; gap: 12px; }
+  .stage section { width: 100%; }
+  .side section, .stage section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .stage { display: grid; gap: 10px; justify-items: center; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px 16px; width: 100%; }
+  .choices label { display: grid; gap: 3px; color: var(--quiet); font-size: 13px; flex: 1 1 130px; }
+  select, button { min-height: 44px; font-size: 16px; }
+  #world { width: min(100%, calc(100vh - 270px)); min-width: min(100%, 300px); cursor: pointer; border-radius: 6px; }
+  #time { width: 100%; accent-color: var(--a); min-height: 30px; padding: 0; }
+  .play { display: flex; gap: 10px; align-items: center; width: 100%; }
+  #clock { color: var(--quiet); font-variant-numeric: tabular-nums; }
+  ol { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
+  #log { list-style: none; padding: 0; }
+  #log li { color: var(--quiet); }
+  #charts canvas { height: 150px; direction: ltr; }
+  #charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 16px; }
+  #charts p { margin: 6px 0 2px; }
+  .top select { min-height: 40px; }
+  #groups { margin-top: 6px; }
+  #knobs { display: grid; gap: 10px; margin: 10px 0 12px; }
+  #knobs label { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; }
+  #knobs input { grid-column: 1 / -1; width: 100%; min-height: 28px; padding: 0; accent-color: var(--a); }
+  #knobs small { grid-column: 1 / -1; color: var(--quiet); }
+  #knobs output { font-variant-numeric: tabular-nums; }
+  #knobs label.moved output { color: #fbb315; font-weight: 600; }
+  .meter { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; margin: 4px 0 10px; }
+  .meter i { display: block; height: 100%; border-radius: 0; background: #5ec26a; }
+  dl { grid-template-columns: auto 1fr; }
+  .quiet { margin: 0; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); padding: 12px; } #world { width: 100%; } }
+  /* A phone on its side: the whole world fits the height. */
+  @media (max-width: 950px) and (max-height: 500px) { #world { width: min(100%, calc(100vh - 16px)); min-width: 0; } }
+  .screen { position: relative; width: 100%; display: grid; justify-items: center; }
+  #notice { position: absolute; top: 12px; max-width: min(90%, 460px); padding: 10px 14px; background: #000d; border: 1px solid #474747; border-radius: 8px; text-align: center; pointer-events: none; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <label class="quiet">ניסוי <select id="experiment"></select></label>
+    <h1 id="title"></h1>
+    <p class="quiet"><span id="note"></span></p>
+  </div>
+  <div class="stage">
+    <div class="choices">
+      <label>העולם
+        <select id="world-choice"></select>
+      </label>
+      <label>מהירות
+        <select id="speed">
+          <option value="4">4 צעדים בשנייה: לעקוב אחרי יצור</option>
+          <option value="20">20 צעדים בשנייה: לידות ומוות</option>
+          <option value="100" selected>100 צעדים בשנייה: התפתחות</option>
+          <option value="500">500 צעדים בשנייה: התפתחות מהירה</option>
+          <option value="2000">2,000 צעדים בשנייה: הכי מהר</option>
+        </select>
+      </label>
+    </div>
+    <div class="screen"><canvas id="world" aria-label="העולם הקטן: מזון ויצורים"></canvas><div id="notice" role="status" hidden></div></div>
+    <div class="play"><button id="play" class="primary">השהיה</button><button id="again">מההתחלה</button><span id="clock" role="status">טוען</span></div>
+    <input id="time" type="range" min="0" max="1" step="1" value="0" dir="ltr" aria-label="חזרה לרגעים האחרונים">
+    <section>
+      <h2>איך האוכלוסייה משתנה</h2>
+      <div id="charts"></div>
+      <p class="quiet" id="groups"></p>
+    </section>
+  </div>
+  <div class="side">
+    <section id="settings">
+      <h2>הפרמטרים של העולם</h2>
+      <p class="quiet" id="settings-note"></p>
+      <div id="knobs"></div>
+      <div class="play"><button id="defaults">חזרה לערכי הניסוי</button><button id="luck">אותו עולם, מזל אחר</button></div>
+    </section>
+    <section>
+      <h2 id="who">היצור שבמעקב</h2>
+      <div id="creature"></div>
+      <ul id="log" aria-label="מה קרה ליצור"></ul>
+    </section>
+    <section><h2>מה רואים</h2><p class="quiet" id="legend"></p></section>
+    <section><h2>בכל צעד, כל יצור</h2><ol id="rules"></ol></section>
+    <section><h2>מה שונה מהניסוי</h2><p class="quiet" id="difference"></p></section>
+  </div>
+</main>
+<script type="module" src="./demo.js"></script>
+<script>navigator.serviceWorker?.register('./sw.js').catch(() => {});</script>
+</body>
+</html>
