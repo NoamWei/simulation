@@ -10,7 +10,7 @@
 const INIT_POSITION = 0, INIT_ENERGY = 1, MOVE = 2, DEATH = 3, MUTATION_Q = 4, MUTATION_Q_OCCURS = 6;
 const MUTATION_SIZE = 8, MUTATION_SIZE_OCCURS = 9, MUTATION_SPEED = 12, MUTATION_SPEED_OCCURS = 13;
 const FOOD_ARRIVES = 16, EATING_ORDER = 17, HUNT = 18;
-const FALSE_SIGHT = 19, INIT_GENE = 20, MUTATION_CALL = 24, MUTATION_CALL_OCCURS = 28, MIGRATES = 40;
+const FALSE_SIGHT = 19, INIT_GENE = 20, MUTATION_CALL = 24, MUTATION_CALL_OCCURS = 28, MIGRATES = 40, ATTACK = 41;
 
 /** The upper 32 bits of a product of two 32-bit numbers. */
 function high(a, b) {
@@ -444,13 +444,14 @@ class PredatorPrey extends World {
 const GENES_006 = [[1, 0], [2, 0], [3, -1]]; // alarm, calm, response: place in the genome, lowest value
 
 class Calls extends PredatorPrey {
+  get evolving() { return GENES_006; }
   founderGenome() {
     const pop = this.config.population;
     return [PREY, pop.initial_alarm, pop.initial_calm, pop.initial_response];
   }
   founders() {
     const s = super.founders(), { seed, population: pop } = this.config, variety = pop.initial_variety;
-    for (let i = 0; i < s.ident.length; i++) GENES_006.forEach(([gene, low], k) => {
+    for (let i = 0; i < s.ident.length; i++) this.evolving.forEach(([gene, low], k) => {
       s.genes[gene][i] = s.genes[0][i] === PREY
         ? (1 - variety) * s.genes[gene][i] + variety * (low + (1 - low) * uniform(seed, INIT_GENE + k, 0, i)) : 0;
     });
@@ -539,7 +540,7 @@ class Calls extends PredatorPrey {
   inherit(genome, ident, now) {
     if (genome[0] !== PREY) return genome;
     const { seed, mutation: { probability, std } } = this.config, child = genome.slice();
-    GENES_006.forEach(([gene, low], k) => {
+    this.evolving.forEach(([gene, low], k) => {
       let unit = (genome[gene] - low) / (1 - low);
       if (uniform(seed, MUTATION_CALL_OCCURS + k, now, ident) < probability) unit = reflect(unit + std * normal(seed, MUTATION_CALL + k, now, ident));
       child[gene] = low + (1 - low) * unit;
@@ -569,6 +570,34 @@ class Islands extends Calls {
   }
 }
 
+// --- Experiment 008: prey that attack together -----------------------------------------------------
+
+class Mob extends Calls {
+  get evolving() { return [...GENES_006, [4, 0]]; }
+  founderGenome() { return [...super.founderGenome(), this.config.population.initial_attack]; }
+
+  metabolize(eaten) {
+    const s = this.state, [kind, , , , courage] = s.genes, { seed, attack } = this.config, here = new Map();
+    kind.forEach((k, i) => {
+      if (k === PREY) return;
+      const cell = this.cell(i);
+      if (here.has(cell)) here.get(cell).push(i); else here.set(cell, [i]);
+    });
+    const attackers = new Array(kind.length).fill(0);
+    kind.forEach((k, i) => {
+      const predators = k === PREY && s.energy[i] > attack.cost ? here.get(this.cell(i)) : undefined;
+      if (!predators) return;
+      draw(seed, ATTACK, s.step + 1, s.ident[i]);
+      if (!(U < courage[i])) return;
+      attackers[predators[Math.floor(V * predators.length)]]++;
+      s.energy[i] -= attack.cost;
+    });
+    // The step that begins now is counted too.
+    attackers.forEach((count, i) => { if (count >= attack.needed) s.digesting[i] = Math.max(s.digesting[i], Math.trunc(attack.rest) + 1); });
+    super.metabolize(eaten);
+  }
+}
+
 export const MODELS = {
   "food-specialization": FoodSpecialization,
   "size-speed": SizeSpeed,
@@ -577,5 +606,6 @@ export const MODELS = {
   "predator-prey": PredatorPrey,
   "calls": Calls,
   "islands": Islands,
+  "mob": Mob,
 };
 export const simulate = (config, state) => new MODELS[config.model](config, state);
