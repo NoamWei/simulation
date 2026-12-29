@@ -324,6 +324,8 @@ function showCreature() {
 function whyStill() {
   const f = world.frames[frameNow()];
   if (!f.id.length) {
+    const eaten = page().lines && trace.find((p) => p[1] === 0);
+    if (eaten?.[2] > 0) return `כולם מתו בצעד ${number(f.step)}. הנטרפים נגמרו עד צעד ${number(eaten[0])}, ואחריהם הטורפים מתו מרעב. הכפתור ״אותו עולם, מזל אחר״ מתחיל אותו עולם מחדש עם הגרלות אחרות.`;
     const hungry = world.starved > world.deaths / 2 ? " רובם מתו מרעב: עם הערכים האלה הם לא אוכלים מספיק כדי לשלם על הקיום." : "";
     return `כולם מתו בצעד ${number(f.step)}.${hungry} שינוי של פרמטר מתחיל עולם חדש. כדי לראות לאט מה קרה, אפשר לבחור 4 צעדים בשנייה וללחוץ על ״מההתחלה״.`;
   }
