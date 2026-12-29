@@ -75,6 +75,9 @@ LOOKS.islands = LOOKS.calls;
 // Experiment 008: by how often they attack.
 LOOKS.mob = { ...LOOKS.calls, level: ([kind, , , , attack]) => (kind ? LEVELS - 1 : Math.round(attack * (LEVELS - 2))) };
 
+// Experiment 009: the kinds of Experiment 005.
+LOOKS.chase = LOOKS["predator-prey"];
+
 /** A square around (x, y) in cells, also where it reaches over an edge of the world. */
 export function drawBody(g, width, size, x, y, side) {
   const scale = width / size, half = side / 2;

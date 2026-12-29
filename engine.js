@@ -439,6 +439,29 @@ class PredatorPrey extends World {
   inherit(genome) { return genome; } // nothing evolves here
 }
 
+/** The given creatures by cell, and the cells within `reach` cells of a creature. The edges of a
+    square of `block` cells are joined. */
+function neighbourhood(world, chosen, reach, block) {
+  const { x, y } = world.state, { size } = world.config.world, here = new Map(), r = Math.ceil(reach);
+  for (const i of chosen) {
+    const cell = world.cell(i);
+    if (here.has(cell)) here.get(cell).push(i); else here.set(cell, [i]);
+  }
+  const near = 2 * r + 1 >= block ? Array.from({ length: block }, (_, k) => k) : Array.from({ length: 2 * r + 1 }, (_, k) => k - r);
+  const short = (d) => (d > block / 2 ? d - block : d < -block / 2 ? d + block : d); // the edges are joined
+  return (i, visit) => {
+    const cx = Math.floor(x[i]), cy = Math.floor(y[i]);
+    const left = Math.floor(cx / block) * block, low = Math.floor(cy / block) * block;
+    for (const a of near) for (const b of near) {
+      const members = here.get((left + (cx - left + a + block) % block) * size + low + (cy - low + b + block) % block);
+      if (members) for (const m of members) {
+        const dx = short(x[m] - x[i]), dy = short(y[m] - y[i]), square = dx * dx + dy * dy;
+        if (square <= reach * reach) visit(m, dx, dy, square);
+      }
+    }
+  };
+}
+
 // --- Experiment 006: prey that call ---------------------------------------------------------------
 
 const GENES_006 = [[1, 0], [2, 0], [3, -1]]; // alarm, calm, response: place in the genome, lowest value
@@ -460,27 +483,7 @@ class Calls extends PredatorPrey {
 
   block() { return this.config.world.size; } // the edges of a square of so many cells are joined
 
-  /** The given creatures by cell, and the cells within `reach` cells of a creature. */
-  neighbourhood(chosen, reach) {
-    const { x, y } = this.state, { size } = this.config.world, block = this.block(), here = new Map(), r = Math.ceil(reach);
-    for (const i of chosen) {
-      const cell = this.cell(i);
-      if (here.has(cell)) here.get(cell).push(i); else here.set(cell, [i]);
-    }
-    const near = 2 * r + 1 >= block ? Array.from({ length: block }, (_, k) => k) : Array.from({ length: 2 * r + 1 }, (_, k) => k - r);
-    const short = (d) => (d > block / 2 ? d - block : d < -block / 2 ? d + block : d); // the edges are joined
-    return (i, visit) => {
-      const cx = Math.floor(x[i]), cy = Math.floor(y[i]);
-      const left = Math.floor(cx / block) * block, low = Math.floor(cy / block) * block;
-      for (const a of near) for (const b of near) {
-        const members = here.get((left + (cx - left + a + block) % block) * size + low + (cy - low + b + block) % block);
-        if (members) for (const m of members) {
-          const dx = short(x[m] - x[i]), dy = short(y[m] - y[i]), square = dx * dx + dy * dy;
-          if (square <= reach * reach) visit(m, dx, dy, square);
-        }
-      }
-    };
-  }
+  neighbourhood(chosen, reach) { return neighbourhood(this, chosen, reach, this.block()); }
 
   move(now) {
     const s = this.state, [kind, alarm, calm, response] = s.genes, n = kind.length;
@@ -598,6 +601,47 @@ class Mob extends Calls {
   }
 }
 
+// --- Experiment 009: predators and prey that see each other ----------------------------------------
+
+class Chase extends PredatorPrey {
+  /** Which of `viewed` is nearest to each of `viewers`, and the way there. Of equals, the oldest. */
+  nearest(viewers, viewed, reach, seen) {
+    if (!(reach > 0) || !viewers.length || !viewed.length) return;
+    const { ident } = this.state, look = neighbourhood(this, viewed, reach, this.config.world.size);
+    for (const i of viewers) look(i, (m, dx, dy, square) => {
+      const best = seen[i];
+      if (!best || square < best.square || (square === best.square && ident[m] < ident[best.m])) seen[i] = { m, dx, dy, square };
+    });
+  }
+
+  move(now) {
+    const { sight, movement, seed, world: { size } } = this.config;
+    if (sight.predator === 0 && sight.prey === 0) { super.move(now); return; }
+    const s = this.state, [kind] = s.genes, all = Array.from(kind.keys()), seen = new Array(kind.length).fill(null);
+    const prey = all.filter((i) => kind[i] === PREY), predators = all.filter((i) => kind[i] !== PREY);
+    this.nearest(predators.filter((i) => s.digesting[i] === 0), prey, sight.predator, seen);
+    this.nearest(prey, predators, sight.prey, seen);
+    for (const i of all) {
+      const step = kind[i] === PREY ? movement.prey_step : movement.predator_step, way = seen[i];
+      normal(seed, MOVE, now, s.ident[i]);
+      let dx = step * U, dy = step * V;
+      if (way) { // sight turns the step and never makes it longer
+        const length = Math.sqrt(dx * dx + dy * dy), distance = Math.sqrt(way.dx * way.dx + way.dy * way.dy);
+        if (kind[i] !== PREY) {
+          const part = distance > length ? length / distance : 1;
+          dx = part * way.dx;
+          dy = part * way.dy;
+        } else if (distance > 0) {
+          dx = -length * (way.dx / distance);
+          dy = -length * (way.dy / distance);
+        }
+      }
+      s.x[i] = wrap(s.x[i] + dx, size);
+      s.y[i] = wrap(s.y[i] + dy, size);
+    }
+  }
+}
+
 export const MODELS = {
   "food-specialization": FoodSpecialization,
   "size-speed": SizeSpeed,
@@ -607,5 +651,6 @@ export const MODELS = {
   "calls": Calls,
   "islands": Islands,
   "mob": Mob,
+  "chase": Chase,
 };
 export const simulate = (config, state) => new MODELS[config.model](config, state);
