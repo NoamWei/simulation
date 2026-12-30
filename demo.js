@@ -1,9 +1,10 @@
-import { LOOKS, colorOf, drawBody, niceTop, plot, short, stroke, surface } from "./draw.js";
+import { LOOKS, colorOf, drawBody, drawFood, niceTop, plot, short, stroke, surface } from "./draw.js";
 import { PAGES } from "./demo-pages.js";
 import * as source from "./source.js";
 
 const $ = (id) => document.getElementById(id);
 const number = (v) => v.toLocaleString("en");
+const LARGE = 64; // cells; a wider world is drawn more simply, and only when it changed
 const FRAMES = 120; // in one recording
 const BINS = 40, SAMPLE = 100, COLUMNS = 800; // the charts keep at most this many moments
 const strideFor = (speed) => ({ 4: 1, 20: 1, 100: 5, 500: 25, 2000: 100 })[speed];
@@ -30,7 +31,10 @@ const endOf = (w) => w.frames.at(-1).step;
 let stride = 0; // of the recording asked for last
 async function fetchWorld(start) {
   const data = await source.recording({ experiment, world: $("world-choice").value, seed, start, stride, settings: moved }, computing.signal);
-  for (const f of data.frames) f.at = new Map(f.id.map((id, i) => [id, i]));
+  for (const f of data.frames) { // where each creature is in the lists, made when first needed
+    let at = null;
+    Object.defineProperty(f, "at", { get: () => (at ??= new Map(Array.from(f.id, (id, i) => [id, i]))) });
+  }
   return data;
 }
 
@@ -131,7 +135,37 @@ function shortWay(a, b, t, size) { // the short way round: the edges of the worl
 const frameNow = () => (step >= endOf(world) ? world.frames.length - 1
   : Math.min(world.frames.length - 1, Math.floor((step - world.start) / world.stride)));
 
+let shownLarge = null; // what is on the canvas
+
+/** Tens of thousands of creatures: dots by colour, without arcs of energy or steps in between. */
+function drawLarge() {
+  const f = world.frames[frameNow()], canvas = $("world"), look = LOOKS[page().model];
+  const wanted = [f, followed, canvas.clientWidth, canvas.width, window.devicePixelRatio];
+  if (shownLarge?.every((v, k) => v === wanted[k])) return;
+  const [g, width] = surface(canvas), cell = width / world.size;
+  const foods = f.food.map((food) => food.map((v) => 12 + 243 * Math.min(1, v / world.food_top * 1.6)));
+  drawFood(g, width, { size: world.size, foods, model: page().model });
+  const groups = new Map();
+  f.id.forEach((id, i) => {
+    const { genes } = world.creatures[id], color = colorOf(page().model, genes);
+    if (!groups.has(color)) groups.set(color, [Math.max(1, cell * 0.45) * look.radius(genes), []]);
+    groups.get(color)[1].push(i);
+  });
+  for (const [color, [side, members]] of [...groups].sort((a, b) => a[1][0] - b[1][0])) { // large ones on top
+    g.fillStyle = color;
+    for (const i of members) g.fillRect(f.x[i] * cell - side / 2, width - f.y[i] * cell - side / 2, side, side);
+  }
+  const i = followed === null ? undefined : f.at.get(followed);
+  if (i !== undefined) {
+    g.strokeStyle = "#fff"; g.lineWidth = 2;
+    g.beginPath(); g.arc(f.x[i] * cell, width - f.y[i] * cell, 8, 0, 7); g.stroke();
+  }
+  shownLarge = [f, followed, canvas.clientWidth, canvas.width, window.devicePixelRatio];
+}
+
 function drawWorld() {
+  if (world.size > LARGE) { drawLarge(); return; }
+  shownLarge = null;
   const [g, width] = surface($("world"));
   const { size, frames, creatures, food_top: top, stride } = world, look = LOOKS[page().model];
   const now = frameNow(), f = frames[now], next = frames[Math.min(now + 1, frames.length - 1)];
@@ -332,6 +366,7 @@ function whyStill() {
   if (step < endOf(world)) return "";
   if (world.crowded) return `בצעד ${number(f.step)} יש יותר מ-${number(world.crowded_at)} יצורים, יותר ממה שהדף יכול להציג. ההדגמה נעצרת כאן. שינוי של פרמטר מתחיל עולם חדש.`;
   if (coming?.refused) return BROKEN;
+  if (world.size > LARGE) return ""; // it pauses often, and a notice would hide the world
   return playing && !coming?.data ? "מחשב את ההמשך" : "";
 }
 
@@ -415,8 +450,8 @@ function writeAddress() {
 }
 
 function showKnobs() {
-  const base = knobs.worlds[$("world-choice").value];
-  $("knobs").replaceChildren(...Object.entries(knobs.ranges).filter(([name]) => name in base).map(([name, [low, high, step]]) => {
+  const base = knobs.worlds[$("world-choice").value], ranges = { ...knobs.ranges, ...knobs.ranges_of?.[$("world-choice").value] };
+  $("knobs").replaceChildren(...Object.entries(ranges).filter(([name]) => name in base).map(([name, [low, high, step]]) => {
     const [text, hint] = page().knobs[name] ?? [name, ""];
     const label = document.createElement("label"), title = document.createElement("span"), value = document.createElement("output");
     const input = document.createElement("input");
