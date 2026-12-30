@@ -1,6 +1,6 @@
 // What the demo says about each experiment. The worlds themselves are in viewer/demo.py.
 // To add an experiment, add an entry to both; the older ones stay as they are.
-import { CALLS, dietColor, colorOf, KINDS } from "./draw.js";
+import { CALLS, dietColor, colorOf, KINDS, ORBS } from "./draw.js";
 
 const share = (all, test) => `${Math.round((100 * all.filter(test).length) / Math.max(1, all.length))}%`;
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
@@ -386,5 +386,79 @@ Object.assign(PAGES, {
       "אוכלים, צדים, משלמים, מתים ומתרבים בדיוק כמו בניסוי 005. גם טורף שהגיע לנטרף יכול לפספס. אין כאן אבולוציה.",
     ],
     difference: "עוד אין ניסוי מלא. זה עולם קטן לצפייה: 32 על 32 משבצות, כמו בהדגמה של 005. שני העולמות הגדולים הם 128 על 128, פי 16 בשטח: שם כל יצור הוא נקודה, בלי קשת של אנרגיה, והטלפון מחשב לאט יותר. בעולם קטן קל יותר להיכחד במקרה: כשהנטרפים רואים רחוק יותר, כולם שרדו 4,000 צעדים ב-5 מ-10 הרצות בגודל הזה, וב-10 מ-10 בעולם גדול פי 4.",
+  },
+});
+
+/** Of 100 prey, how many an orb kills in 100 steps, over the last 500 steps before point i. */
+function toll(points, i) {
+  i = Math.min(points.length - 1, Math.max(i, 20)); // the first steps alone say little
+  const from = Math.max(0, i - 50), lived = points.slice(from, i + 1).reduce((sum, p) => sum + p[1], 0) / (i - from + 1);
+  const steps = points[i][0] - points[from][0];
+  return steps && lived ? 1e4 * (points[i][3] - points[from][3]) / steps / lived : 0;
+}
+const near = (away, side) => {
+  if (Math.hypot(away, side) < 0.15) return "כמעט מתעלם מכדור";
+  if (Math.abs(away) >= Math.abs(side)) return away > 0 ? "בעיקר בורח מכדור" : "בעיקר הולך לעבר כדור";
+  return "בעיקר עוקף כדור מהצד";
+};
+
+Object.assign(PAGES, {
+  "010": {
+    model: "orbs",
+    lines: true,
+    noEnergy: true,
+    killed: "כי כדור נגע בו",
+    seen: 15000,
+    worlds: [
+      ["learn", "כדור אחד, מתחילים בלי לדעת כלום"],
+      ["more", "כדור נוסף כל 1,000 צעדים"],
+      ["blind_more", "להשוואה: כדור נוסף כל 1,000 צעדים, ואף אחד לא חש"],
+      ["random", "כדור אחד, מתחילים עם גנים אקראיים"],
+      ["five", "חמישה כדורים מההתחלה"],
+      ["blind", "להשוואה: כדור אחד, ואף אחד לא חש"],
+    ],
+    charts: [
+      { label: "מה עושים ליד כדור, בממוצע. תכלת: 1 בורחים, מינוס 1 מתקרבים. סגול: 1 זזים שמאלה, מינוס 1 ימינה", lines: [[5, ORBS.side], [4, ORBS.away]], range: [-1, 1] },
+      { label: "מתוך 100 נטרפים, כמה כדור הורג ב-100 צעדים. יורד כשהם לומדים", lines: [[toll, ORBS.orb]], least: 5 },
+      { label: "כמה נטרפים יש", lines: [[1, KINDS.prey]] },
+    ],
+    summary: (points) => {
+      if (!points.length) return "";
+      const [, prey, orbs, , away, side] = points.at(-1), now = `עכשיו: ${prey} נטרפים, ${orbs === 1 ? "כדור אחד" : `${orbs} כדורים`}.`;
+      return prey ? `${now} נטרף ממוצע ${near(away, side)}: בריחה ${away.toFixed(2)}, הצידה ${side.toFixed(2)}.` : now;
+    },
+    ended: (points) => `היו אז ${points.at(-1)?.[2] ?? 0} כדורים. שינוי של פרמטר מתחיל עולם חדש, והכפתור ״אותו עולם, מזל אחר״ מתחיל אותו עולם עם הגרלות אחרות.`,
+    knobs: {
+      "orbs.count": ["כמה כדורים בהתחלה", ""],
+      "orbs.added_every": ["כל כמה צעדים נוסף כדור", "0: לא נוספים"],
+      "orbs.radius": ["רדיוס הכדור", "במשבצות"],
+      "orbs.speed": ["מהירות הכדור", "משבצות לצעד. בריחה מוסיפה לנטרף 0.3 לכל היותר, אם לא שינית"],
+      "orbs.turn": ["כמה הכדור משנה כיוון", "0: נע תמיד בקו ישר. 1: כמעט אי אפשר לנחש לאן"],
+      "movement.sight": ["מאיזה מרחק חשים כדור", "במשבצות, מהקצה של הכדור. 0: לא חשים"],
+      "movement.reaction_step": ["כמה אפשר לזוז בגלל כדור", "משבצות לצעד"],
+      "movement.random_step": ["תנועה אקראית", "של כולם, בכל צעד"],
+      "reproduction.birth": ["סיכוי להתרבות בצעד", "בעולם ריק. ככל שהעולם מתמלא הסיכוי יורד"],
+      "mortality.background": ["תמותה אקראית", "סיכוי למות בכל צעד, בלי קשר לכדור"],
+      "reproduction.room": ["כמה מקום יש בעולם", "כשיש כל כך הרבה נטרפים, אף אחד לא מתרבה"],
+      "mutation.std": ["גודל המוטציות", "0: אין אבולוציה, ואי אפשר ללמוד"],
+      "population.initial_away": ["בהתחלה: בורחים או מתקרבים", "מינוס 1: הולכים ישר לכדור. 1: בורחים ממנו. לא משפיע כשהגנים אקראיים לגמרי"],
+      "population.initial_side": ["בהתחלה: זזים הצידה", "מינוס 1: ימינה, 1: שמאלה, כשהגב לכדור. לא משפיע כשהגנים אקראיים לגמרי"],
+      "population.initial_variety": ["כמה אקראיים הגנים בהתחלה", "0: כולם מתחילים עם שני הגנים שלמעלה. 1: גנים אקראיים לגמרי"],
+      "population.initial_count": ["נטרפים בהתחלה", ""],
+    },
+    child: ([away, side]) => `בריחה ${away.toFixed(2)}, הצידה ${side.toFixed(2)}`,
+    brief: ([away, side]) => [["בריחה", away.toFixed(2)], ["הצידה", side.toFixed(2)]],
+    traits: ([away, side]) => [["בריחה מכדור", away.toFixed(2)], ["תנועה הצידה", side.toFixed(2)], ["ליד כדור", near(away, side)]],
+    ate: () => "",
+    legend: `העיגול הגדול ה<b style="color:${ORBS.orb}">אדום</b> הוא כדור הרס. מהטבעת הדקה שסביבו הנטרפים חשים אותו. העיגולים הקטנים הם נטרפים, והצבע הוא מה הם עושים ליד כדור: <i class="gradient orbs"></i> מתכלת (בורחים) דרך אפור (מתעלמים) עד כתום (מתקרבים).`,
+    rules: [
+      "זז קצת בכיוון אקראי. אם כדור קרוב, עד 5 משבצות מהקצה שלו, הוא מוסיף צעד של עד 0.3 משבצת. שני גנים קובעים לאן: אחד לבריחה או להתקרבות, ואחד הצידה.",
+      "הוא חש איפה הכדור נמצא, אבל לא לאן הכדור נע.",
+      "הכדור נע 0.6 משבצת בצעד ומשנה כיוון לאט ובאקראי. הוא לא יודע על הנטרפים ולא רודף.",
+      "נטרף שהכדור עבר עליו מת. מתים גם במקרה (סיכוי של 0.5%).",
+      "מתרבה בסיכוי של עד 2%, ופחות ככל שהעולם מתמלא. הצאצא נולד באותו מקום, עם גנים כמעט זהים.",
+      "אין מזון ואין אנרגיה. שום חוק לא אומר שהכדור מסוכן: מי שמתעלם ממנו פשוט מת יותר.",
+    ],
+    difference: "עוד אין ניסוי מלא. זה עולם קטן לצפייה: 48 על 48 משבצות. נטרף לא לומד במהלך חייו. האוכלוסייה לומדת, לאורך דורות.",
   },
 });

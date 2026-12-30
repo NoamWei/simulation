@@ -11,6 +11,7 @@ const INIT_POSITION = 0, INIT_ENERGY = 1, MOVE = 2, DEATH = 3, MUTATION_Q = 4, M
 const MUTATION_SIZE = 8, MUTATION_SIZE_OCCURS = 9, MUTATION_SPEED = 12, MUTATION_SPEED_OCCURS = 13;
 const FOOD_ARRIVES = 16, EATING_ORDER = 17, HUNT = 18;
 const FALSE_SIGHT = 19, INIT_GENE = 20, MUTATION_CALL = 24, MUTATION_CALL_OCCURS = 28, MIGRATES = 40, ATTACK = 41;
+const ORB_APPEARS = 42, ORB_HEADS = 43, ORB_TURNS = 44, BIRTH = 45;
 
 /** The upper 32 bits of a product of two 32-bit numbers. */
 function high(a, b) {
@@ -75,14 +76,14 @@ class World {
   constructor(config, state = null) {
     this.config = config;
     const size = config.world.size, res = config.resources;
-    this.wave = Array.from({ length: size }, (_, i) =>
+    this.wave = Array.from({ length: res ? size : 0 }, (_, i) =>
       res.spatial_amplitude * Math.sin(2 * Math.PI * res.spatial_waves * (i + 0.5) / size));
     this.state = state ?? this.founders();
   }
 
   copy() { // of the state
     const s = this.state, { COLUMNS } = this.constructor;
-    return { ...s, ...Object.fromEntries(COLUMNS.map((c) => [c, s[c].slice()])), genes: s.genes.map((g) => g.slice()), food: s.food.map((f) => f.slice()) };
+    return { ...s, ...Object.fromEntries(COLUMNS.map((c) => [c, s[c].slice()])), genes: s.genes.map((g) => g.slice()), food: s.food.map((f) => f.slice()), ...(s.orbs && { orbs: s.orbs.map((o) => o.slice()) }) };
   }
 
   capacity(step) { // of every food, by x
@@ -673,6 +674,109 @@ class Chase extends PredatorPrey {
   }
 }
 
+// --- Experiment 010: orbs that kill what they touch ------------------------------------------------
+
+class Orbs extends World {
+  static FOODS = 0;
+  static ROOM = 1.5;
+
+  threshold() { return 1; }
+  upkeep() { return 0; }
+  short(d) { const { size } = this.config.world; return d > size / 2 ? d - size : d < -size / 2 ? d + size : d; }
+
+  founders() {
+    const { world: { size }, population: pop, orbs, seed } = this.config, n = Math.trunc(pop.initial_count);
+    const variety = pop.initial_variety, chosen = [pop.initial_away, pop.initial_side];
+    const s = { step: 0, next: n, food: [], genes: chosen.map(() => new Array(n)), orbs: this.appear(0, Math.trunc(orbs.count), 0) };
+    for (const c of COLUMNS) s[c] = new Array(n).fill(0);
+    s.parent.fill(-1);
+    s.energy.fill(1); // there is none here: 1 means alive
+    for (let i = 0; i < n; i++) {
+      s.ident[i] = i;
+      draw(seed, INIT_POSITION, 0, i);
+      s.x[i] = U * size;
+      s.y[i] = V * size;
+      chosen.forEach((value, k) => { s.genes[k][i] = (1 - variety) * value + variety * (-1 + 2 * uniform(seed, INIT_GENE + k, 0, i)); });
+    }
+    return s;
+  }
+
+  /** Each orb is x, y, heading, and how many it killed. */
+  appear(first, count, now) {
+    const { world: { size }, seed } = this.config;
+    return Array.from({ length: count }, (_, k) => {
+      draw(seed, ORB_APPEARS, now, first + k);
+      const x = U * size, y = V * size;
+      return [x, y, 2 * Math.PI * uniform(seed, ORB_HEADS, now, first + k), 0];
+    });
+  }
+
+  move(now) {
+    const s = this.state, [away, side] = s.genes, { seed, world: { size }, movement: go, orbs: { radius, speed, turn } } = this.config;
+    const reach = go.sight > 0 ? radius + go.sight : 0, n = s.ident.length;
+    for (let i = 0; i < n; i++) {
+      let best = reach, ox = 0, oy = 0; // away from the nearest orb
+      for (const [x, y] of s.orbs) {
+        const dx = this.short(s.x[i] - x), dy = this.short(s.y[i] - y), distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance > 0 && distance <= best) { best = distance; ox = dx / distance; oy = dy / distance; }
+      }
+      const length = Math.max(1, Math.sqrt(away[i] * away[i] + side[i] * side[i]));
+      const driftX = go.reaction_step * (away[i] * ox - side[i] * oy) / length;
+      const driftY = go.reaction_step * (away[i] * oy + side[i] * ox) / length;
+      normal(seed, MOVE, now, s.ident[i]);
+      s.x[i] = wrap(s.x[i] + (go.random_step * U + driftX), size);
+      s.y[i] = wrap(s.y[i] + (go.random_step * V + driftY), size);
+    }
+    const steps = s.orbs.map((orb, k) => {
+      orb[2] += turn * normal(seed, ORB_TURNS, now, k);
+      const step = [speed * Math.cos(orb[2]), speed * Math.sin(orb[2])];
+      orb[0] = wrap(orb[0] + step[0], size);
+      orb[1] = wrap(orb[1] + step[1], size);
+      return step;
+    });
+    this.caught = new Array(n).fill(false);
+    for (let i = 0; i < n; i++) for (let k = 0; k < steps.length; k++) {
+      const [sx, sy] = steps[k], square = sx * sx + sy * sy;
+      let dx = this.short(s.x[i] - s.orbs[k][0]), dy = this.short(s.y[i] - s.orbs[k][1]);
+      const back = Math.min(1, Math.max(0, square > 0 ? -(dx * sx + dy * sy) / square : 0)); // along the path behind the orb
+      dx += back * sx;
+      dy += back * sy;
+      if (dx * dx + dy * dy <= radius * radius) { this.caught[i] = true; s.orbs[k][3]++; break; }
+    }
+  }
+
+  consume() { return []; }
+  metabolize() { this.caught.forEach((caught, i) => { if (caught) this.state.energy[i] = 0; }); }
+
+  reproduce(now) {
+    const s = this.state, births = [], adults = s.ident.length, { seed, reproduction: { birth, room } } = this.config;
+    const chance = birth * Math.max(0, 1 - adults / room);
+    for (let i = 0; i < adults; i++) {
+      if (!(uniform(seed, BIRTH, now, s.ident[i]) < chance)) continue;
+      const ident = s.next++, child = this.inherit(s.genes.map((g) => g[i]), ident, now);
+      const newborn = { ident, parent: s.ident[i], born: now, x: s.x[i], y: s.y[i], energy: 1 };
+      for (const c of COLUMNS) s[c].push(newborn[c]);
+      child.forEach((v, k) => s.genes[k].push(v));
+      births.push({ id: ident, parent: s.ident[i], born: now, genes: child });
+    }
+    return births;
+  }
+
+  inherit(genome, ident, now) {
+    const { seed, mutation: { probability, std } } = this.config;
+    return genome.map((value, k) => {
+      let unit = (value + 1) / 2;
+      if (uniform(seed, MUTATION_CALL_OCCURS + k, now, ident) < probability) unit = reflect(unit + std * normal(seed, MUTATION_CALL + k, now, ident));
+      return -1 + 2 * unit;
+    });
+  }
+
+  regrow(now) { // nothing grows, but this phase ends the step: here new orbs appear
+    const every = Math.trunc(this.config.orbs.added_every), { orbs } = this.state;
+    if (every && now % every === 0) orbs.push(...this.appear(orbs.length, 1, now));
+  }
+}
+
 export const MODELS = {
   "food-specialization": FoodSpecialization,
   "size-speed": SizeSpeed,
@@ -683,5 +787,6 @@ export const MODELS = {
   "islands": Islands,
   "mob": Mob,
   "chase": Chase,
+  "orbs": Orbs,
 };
 export const simulate = (config, state) => new MODELS[config.model](config, state);

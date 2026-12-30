@@ -33,6 +33,7 @@ i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertic
 .food-a { background: var(--a); } .food-b { background: var(--b); }
 .gradient { width: 90px; background: linear-gradient(90deg, #ff9a5c, #f2f2f2, #7db8ff); }
 .gradient.speed { background: linear-gradient(90deg, #be4814, #ffe2be); }
+.gradient.orbs { background: linear-gradient(90deg, #ff9640, #a0a0a0, #5ac8ff); }
 .gradient.size { background: linear-gradient(90deg, #4696ff, #be5ae1, #ff552d); }
 .key-q { border-bottom: 3px solid var(--a); } .key-z { border-bottom: 3px dashed var(--quiet); }
 .quiet { color: var(--quiet); margin: 0 0 8px; }

@@ -78,6 +78,33 @@ LOOKS.mob = { ...LOOKS.calls, level: ([kind, , , , attack]) => (kind ? LEVELS - 
 // Experiment 009: the kinds of Experiment 005.
 LOOKS.chase = LOOKS["predator-prey"];
 
+// Experiment 010: prey by what they do near an orb.
+export const ORBS = { towards: "#ff9640", ignore: "#a0a0a0", away: "#5ac8ff", side: "#c79bff", orb: "#ff2d55" };
+LOOKS.orbs = {
+  level: ([away]) => Math.round((away + 1) / 2 * (LEVELS - 1)),
+  colors: Array.from({ length: LEVELS }, (_, i) => {
+    const t = i / (LEVELS - 1);
+    return `rgb(${t < 0.5 ? mix([255, 150, 64], [160, 160, 160], 2 * t) : mix([160, 160, 160], [90, 200, 255], 2 * t - 1)})`;
+  }),
+  radius: () => 1,
+};
+
+/** Orbs to scale, and around each a thin ring: from there prey sense it. */
+export function drawOrbs(g, width, size, orbs, radius, sight) {
+  const cell = width / size, reach = radius + sight;
+  for (const [x, y] of orbs) for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+    const px = (x + dx) * cell, py = width - (y + dy) * cell;
+    if (px + reach * cell < 0 || px - reach * cell > width || py + reach * cell < 0 || py - reach * cell > width) continue;
+    g.fillStyle = ORBS.orb;
+    g.beginPath(); g.arc(px, py, radius * cell, 0, 7); g.fill();
+    if (!(sight > 0)) continue;
+    g.globalAlpha = 0.45;
+    g.strokeStyle = ORBS.orb; g.lineWidth = 1;
+    g.beginPath(); g.arc(px, py, reach * cell, 0, 7); g.stroke();
+    g.globalAlpha = 1;
+  }
+}
+
 /** A square around (x, y) in cells, also where it reaches over an edge of the world. */
 export function drawBody(g, width, size, x, y, side) {
   const scale = width / size, half = side / 2;

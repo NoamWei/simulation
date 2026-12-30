@@ -1,4 +1,4 @@
-import { LOOKS, colorOf, drawBody, drawFood, niceTop, plot, short, stroke, surface } from "./draw.js";
+import { LOOKS, colorOf, drawBody, drawFood, drawOrbs, niceTop, plot, short, stroke, surface } from "./draw.js";
 import { PAGES } from "./demo-pages.js";
 import * as source from "./source.js";
 
@@ -174,7 +174,8 @@ function drawWorld() {
   const cell = width / size, base = Math.max(2.5, cell * 0.2), close = width / size > 24;
   const X = (x) => x * cell, Y = (y) => width - y * cell;
 
-  for (let cx = 0; cx < size; cx++) for (let cy = 0; cy < size; cy++) {
+  if (!f.food.length) { g.fillStyle = "#0c0c0e"; g.fillRect(0, 0, width, width); }
+  else for (let cx = 0; cx < size; cx++) for (let cy = 0; cy < size; cy++) {
     const a = Math.min(1, f.food[0][cx * size + cy] / top * 1.6), b = Math.min(1, (f.food[1]?.[cx * size + cy] ?? 0) / top * 1.6);
     g.fillStyle = look.food ? `rgb(${look.food.map((c) => Math.round(12 + c * a))})` : `rgb(${12 + 25 * a + 110 * b},${12 + 60 * a + 45 * b},${14 + 125 * a + 12 * b})`;
     g.fillRect(cx * cell, width - (cy + 1) * cell, cell - 0.5, cell - 0.5);
@@ -186,6 +187,8 @@ function drawWorld() {
     for (let at = world.block; at < size; at += world.block) { g.moveTo(at * cell, 0); g.lineTo(at * cell, width); g.moveTo(0, at * cell); g.lineTo(width, at * cell); }
     g.stroke();
   }
+
+  if (f.orbs) drawOrbs(g, width, size, f.orbs.map(([x, y], k) => (t && next.orbs[k] ? [shortWay(x, next.orbs[k][0], t, size), shortWay(y, next.orbs[k][1], t, size)] : [x, y])), world.orb_radius, world.orb_sight);
 
   if (stride === 1 && f.at.has(followed)) { // where it has been
     g.fillStyle = "#fff";
@@ -213,7 +216,7 @@ function drawWorld() {
       drawBody(g, width, size, x / cell, (width - y) / cell, c.width * grown);
       g.globalAlpha = 1;
     } else { g.beginPath(); g.arc(x, y, r * grown, 0, 7); g.fill(); }
-    if (stride === 1 && !look.width) {
+    if (stride === 1 && !look.width && !page().noEnergy) {
       g.strokeStyle = "#5ec26a";
       g.lineWidth = close ? 2 : 1.3;
       g.beginPath(); g.arc(x, y, r * grown + g.lineWidth, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, f.energy[i] / c.threshold)); g.stroke();
@@ -235,8 +238,11 @@ function drawWorld() {
 
 /** Lines over time, and the loop that two of them draw together. */
 function drawLines() {
-  const upTo = trace.filter(([at]) => at <= step), now = Math.max(SEEN, step), from = now - SEEN;
+  const seen = page().seen ?? SEEN;
+  const upTo = trace.filter(([at]) => at <= step), now = Math.max(seen, step), from = now - seen;
   const shown = upTo.filter(([at]) => at >= from);
+  // A line is a column of the trace, or computed from the points up to one of them.
+  const valueOf = (k) => (typeof k === "function" ? (p, i) => k(upTo, upTo.length - shown.length + i) : (p) => p[k]);
   page().charts.forEach((c, which) => {
     const canvas = $(`chart-${which}`);
     if (c.loop) {
@@ -248,11 +254,11 @@ function drawLines() {
       if (points.length) { g.fillStyle = "#fff"; g.beginPath(); g.arc(...points.at(-1), 4, 0, 7); g.fill(); }
       return;
     }
-    const [low, high] = c.range ?? [0, niceTop(Math.max(c.least ?? 1, ...shown.flatMap((p) => c.lines.map(([k]) => p[k]))))], top = high - low;
+    const [low, high] = c.range ?? [0, niceTop(Math.max(c.least ?? 1, ...c.lines.flatMap(([k]) => shown.map(valueOf(k)))))], top = high - low;
     const { g, X, Y } = plot(canvas, [from, now], top, [0, top / 2, top], (v) => short(v + low));
-    for (const [k, color] of c.lines) stroke(g, shown.map((p) => [X(p[0]), Y(p[k] - low)]), color);
+    for (const [k, color] of c.lines) { const value = valueOf(k); stroke(g, shown.map((p, i) => [X(p[0]), Y(value(p, i) - low)]), color); }
   });
-  $("groups").textContent = page().summary(upTo.slice(-SEEN / 10));
+  $("groups").textContent = page().summary(upTo.slice(-seen / 10));
 }
 
 function drawHistory() {
@@ -314,7 +320,8 @@ function showCard() {
   const rows = (page().brief ?? page().traits)(c.genes, c);
   if (f.loudness && !c.genes[0]) rows.push(["קורא עכשיו", f.loudness[i].toFixed(2)]);
   if (f.digesting?.[i]) rows.push(["מעכל עוד", f.digesting[i]]);
-  rows.push(["אנרגיה", `${Math.round(100 * f.energy[i] / c.threshold)}%`]);
+  if (page().noEnergy) meter.hidden = true;
+  else rows.push(["אנרגיה", `${Math.round(100 * f.energy[i] / c.threshold)}%`]);
   text.replaceChildren(head, ...rows.map(([name, value]) => line(name, value)), meter,
     line("גיל", number(f.step - c.born)), line("צאצאים", childrenOf(c)));
 }
@@ -336,7 +343,7 @@ function showCreature() {
     for (const id of frame.born) if (world.creatures[id].parent === followed)
       log.push(`צעד ${number(world.creatures[id].born)}: נולד לו צאצא, יצור ${id}, עם ${page().child(world.creatures[id].genes)}`);
     for (const d of frame.died) if (d.id === followed)
-      log.push(`צעד ${number(d.step)}: מת ${d.caught ? "כי נטרף" : d.starved ? "מרעב" : "במקרה"}, בגיל ${number(d.age)} צעדים`);
+      log.push(`צעד ${number(d.step)}: מת ${d.caught ? page().killed ?? "כי נטרף" : d.starved ? "מרעב" : "במקרה"}, בגיל ${number(d.age)} צעדים`);
   }
   logged = Math.max(logged, f.step);
   if (i === undefined) $("creature").replaceChildren(quiet("היצור הזה כבר לא חי. לחצו על יצור אחר כדי לעקוב אחריו."));
@@ -346,17 +353,18 @@ function showCreature() {
     fill.style.width = `${Math.min(100, 100 * f.energy[i] / c.threshold)}%`;
     meter.append(fill);
     const rows = [...page().traits(c.genes, c), ["גיל", `${number(f.step - c.born)} צעדים`], ["צאצאים", childrenOf(c)]];
-    if (f.step > world.start && c.born !== f.step) rows.push(["בצעד האחרון", `${page().ate(f.eaten.map((meals) => meals[i]), c.genes)}, שילם ${c.upkeep.toFixed(3)}`]);
+    if (!page().noEnergy && f.step > world.start && c.born !== f.step) rows.push(["בצעד האחרון", `${page().ate(f.eaten.map((meals) => meals[i]), c.genes)}, שילם ${c.upkeep.toFixed(3)}`]);
     if (f.digesting?.[i]) rows.push(["מעכל עוד", `${f.digesting[i]} צעדים`]);
     if (f.loudness?.[i]) rows.push(["קרא עכשיו", `בעוצמה ${f.loudness[i].toFixed(2)}`]);
     for (const [name, value] of rows) list.append(make("dt", name), make("dd", value));
-    $("creature").replaceChildren(quiet(`אנרגיה: ${f.energy[i].toFixed(2)} מתוך ${c.threshold.toFixed(2)}`), meter, list);
+    $("creature").replaceChildren(...(page().noEnergy ? [] : [quiet(`אנרגיה: ${f.energy[i].toFixed(2)} מתוך ${c.threshold.toFixed(2)}`), meter]), list);
   }
   $("log").replaceChildren(...log.slice(-5).reverse().map((text) => make("li", text)));
 }
 
 function whyStill() {
   const f = world.frames[frameNow()];
+  if (!f.id.length && page().ended) return `כולם מתו בצעד ${number(f.step)}. ${page().ended(trace)}`;
   if (!f.id.length) {
     const eaten = page().lines && trace.find((p) => p[1] === 0);
     if (eaten?.[2] > 0) return `כולם מתו בצעד ${number(f.step)}. הנטרפים נגמרו עד צעד ${number(eaten[0])}, ואחריהם הטורפים מתו מרעב. הכפתור ״אותו עולם, מזל אחר״ מתחיל אותו עולם מחדש עם הגרלות אחרות.`;
