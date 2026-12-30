@@ -5,6 +5,8 @@
 //
 // Neutral markers are left out: no rule reads them, and leaving them out shifts no other draw.
 
+import { WEIGHTS, habits, respond } from "./brain.js";
+
 // --- Random numbers: Philox4x32-10, a function of seed, stream, step and creature ---------------
 
 const INIT_POSITION = 0, INIT_ENERGY = 1, MOVE = 2, DEATH = 3, MUTATION_Q = 4, MUTATION_Q_OCCURS = 6;
@@ -12,6 +14,7 @@ const MUTATION_SIZE = 8, MUTATION_SIZE_OCCURS = 9, MUTATION_SPEED = 12, MUTATION
 const FOOD_ARRIVES = 16, EATING_ORDER = 17, HUNT = 18;
 const FALSE_SIGHT = 19, INIT_GENE = 20, MUTATION_CALL = 24, MUTATION_CALL_OCCURS = 28, MIGRATES = 40, ATTACK = 41;
 const ORB_APPEARS = 42, ORB_HEADS = 43, ORB_TURNS = 44, BIRTH = 45;
+const INIT_WEIGHT = 1000, MUTATION_WEIGHT = 2000, MUTATION_WEIGHT_OCCURS = 3000;
 
 /** The upper 32 bits of a product of two 32-bit numbers. */
 function high(a, b) {
@@ -684,10 +687,16 @@ class Orbs extends World {
   upkeep() { return 0; }
   short(d) { const { size } = this.config.world; return d > size / 2 ? d - size : d < -size / 2 ? d + size : d; }
 
+  /** The genes of the first prey, one list for each gene. */
+  founderGenes(n) {
+    const { population: pop, seed } = this.config, variety = pop.initial_variety;
+    return [pop.initial_away, pop.initial_side].map((value, k) =>
+      Array.from({ length: n }, (_, i) => (1 - variety) * value + variety * (-1 + 2 * uniform(seed, INIT_GENE + k, 0, i))));
+  }
+
   founders() {
     const { world: { size }, population: pop, orbs, seed } = this.config, n = Math.trunc(pop.initial_count);
-    const variety = pop.initial_variety, chosen = [pop.initial_away, pop.initial_side];
-    const s = { step: 0, next: n, food: [], genes: chosen.map(() => new Array(n)), orbs: this.appear(0, Math.trunc(orbs.count), 0) };
+    const s = { step: 0, next: n, food: [], genes: this.founderGenes(n), orbs: this.appear(0, Math.trunc(orbs.count), 0) };
     for (const c of COLUMNS) s[c] = new Array(n).fill(0);
     s.parent.fill(-1);
     s.energy.fill(1); // there is none here: 1 means alive
@@ -696,7 +705,6 @@ class Orbs extends World {
       draw(seed, INIT_POSITION, 0, i);
       s.x[i] = U * size;
       s.y[i] = V * size;
-      chosen.forEach((value, k) => { s.genes[k][i] = (1 - variety) * value + variety * (-1 + 2 * uniform(seed, INIT_GENE + k, 0, i)); });
     }
     return s;
   }
@@ -711,21 +719,25 @@ class Orbs extends World {
     });
   }
 
+  /** The step of prey i, at most 1 long, because of an orb. (ox, oy) points from the orb to it. */
+  reaction(i, ox, oy) {
+    const [away, side] = this.state.genes, length = Math.max(1, Math.sqrt(away[i] * away[i] + side[i] * side[i]));
+    return [(away[i] * ox - side[i] * oy) / length, (away[i] * oy + side[i] * ox) / length];
+  }
+
   move(now) {
-    const s = this.state, [away, side] = s.genes, { seed, world: { size }, movement: go, orbs: { radius, speed, turn } } = this.config;
+    const s = this.state, { seed, world: { size }, movement: go, orbs: { radius, speed, turn } } = this.config;
     const reach = go.sight > 0 ? radius + go.sight : 0, n = s.ident.length;
     for (let i = 0; i < n; i++) {
-      let best = reach, ox = 0, oy = 0; // away from the nearest orb
-      for (const [x, y] of s.orbs) {
-        const dx = this.short(s.x[i] - x), dy = this.short(s.y[i] - y), distance = Math.sqrt(dx * dx + dy * dy);
-        if (distance > 0 && distance <= best) { best = distance; ox = dx / distance; oy = dy / distance; }
+      let best = reach, near = null, ox = 0, oy = 0; // away from the nearest orb
+      for (const orb of s.orbs) {
+        const dx = this.short(s.x[i] - orb[0]), dy = this.short(s.y[i] - orb[1]), distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance > 0 && distance <= best) { best = distance; near = orb; ox = dx / distance; oy = dy / distance; }
       }
-      const length = Math.max(1, Math.sqrt(away[i] * away[i] + side[i] * side[i]));
-      const driftX = go.reaction_step * (away[i] * ox - side[i] * oy) / length;
-      const driftY = go.reaction_step * (away[i] * oy + side[i] * ox) / length;
+      const [stepX, stepY] = near ? this.reaction(i, ox, oy, best, near) : [0, 0];
       normal(seed, MOVE, now, s.ident[i]);
-      s.x[i] = wrap(s.x[i] + (go.random_step * U + driftX), size);
-      s.y[i] = wrap(s.y[i] + (go.random_step * V + driftY), size);
+      s.x[i] = wrap(s.x[i] + (go.random_step * U + go.reaction_step * stepX), size);
+      s.y[i] = wrap(s.y[i] + (go.random_step * V + go.reaction_step * stepY), size);
     }
     const steps = s.orbs.map((orb, k) => {
       orb[2] += turn * normal(seed, ORB_TURNS, now, k);
@@ -777,6 +789,29 @@ class Orbs extends World {
   }
 }
 
+// --- Experiment 011: a small neural network in every prey ---------------------------------------------
+
+class Brain extends Orbs {
+  get senses() { const { distance, heading, compass } = this.config.senses; return [distance, heading, compass]; }
+  shown(weights) { return habits(weights, this.senses); }
+
+  founderGenes(n) {
+    const { population: { initial_spread: spread }, seed } = this.config;
+    return Array.from({ length: WEIGHTS }, (_, k) => Array.from({ length: n }, (_, i) => spread * normal(seed, INIT_WEIGHT + k, 0, i)));
+  }
+
+  reaction(i, ox, oy, distance, orb) {
+    const { orbs: { radius }, movement: { sight } } = this.config, weights = this.state.genes.map((g) => g[i]);
+    return respond(weights, ox, oy, 1 - (distance - radius) / sight, Math.cos(orb[2]), Math.sin(orb[2]), this.senses);
+  }
+
+  inherit(weights, ident, now) {
+    const { seed, mutation: { probability, std } } = this.config;
+    // A draw is always below 1, so at probability 1 there is no need for one.
+    return weights.map((value, k) => (probability === 1 || uniform(seed, MUTATION_WEIGHT_OCCURS + k, now, ident) < probability ? value + std * normal(seed, MUTATION_WEIGHT + k, now, ident) : value));
+  }
+}
+
 export const MODELS = {
   "food-specialization": FoodSpecialization,
   "size-speed": SizeSpeed,
@@ -788,5 +823,6 @@ export const MODELS = {
   "mob": Mob,
   "chase": Chase,
   "orbs": Orbs,
+  "brain": Brain,
 };
 export const simulate = (config, state) => new MODELS[config.model](config, state);

@@ -1,5 +1,6 @@
-import { LOOKS, colorOf, drawBody, drawFood, drawOrbs, niceTop, plot, short, stroke, surface } from "./draw.js";
+import { LOOKS, colorOf, drawBody, drawFood, drawMap, drawOrbs, niceTop, plot, short, stroke, surface } from "./draw.js";
 import { PAGES } from "./demo-pages.js";
+import { respond } from "./brain.js";
 import * as source from "./source.js";
 
 const $ = (id) => document.getElementById(id);
@@ -236,6 +237,24 @@ function drawWorld() {
   }
 }
 
+let mapped = []; // what the map of brains shows, and when it was drawn
+/** What brains do around an orb: that of the followed creature, or the mean of forty. */
+function drawBrain(canvas) {
+  const f = world.frames[frameNow()], mine = f.at.has(followed) ? followed : null, now = performance.now();
+  if (mapped[0] === world && mapped[1] === mine && mapped[2] === canvas.clientWidth && now - mapped[3] < 400) return;
+  mapped = [world, mine, canvas.clientWidth, now];
+  const ids = mine === null ? f.id.filter((_, i) => i % Math.ceil(f.id.length / 40) === 0) : [mine];
+  const brains = ids.map((id) => world.creatures[id].genes.slice(3));
+  drawMap(canvas, world.orb_radius, world.orb_sight, (dx, dy) => {
+    const far = Math.hypot(dx, dy), close = 1 - (far - world.orb_radius) / world.orb_sight, sum = [0, 0];
+    for (const weights of brains) {
+      const [a, b] = respond(weights, dx / far, dy / far, close, 1, 0, world.senses);
+      sum[0] += a / brains.length; sum[1] += b / brains.length;
+    }
+    return sum;
+  });
+}
+
 /** Lines over time, and the loop that two of them draw together. */
 function drawLines() {
   const seen = page().seen ?? SEEN;
@@ -245,6 +264,7 @@ function drawLines() {
   const valueOf = (k) => (typeof k === "function" ? (p, i) => k(upTo, upTo.length - shown.length + i) : (p) => p[k]);
   page().charts.forEach((c, which) => {
     const canvas = $(`chart-${which}`);
+    if (c.map) { drawBrain(canvas); return; }
     if (c.loop) {
       const top = c.loop.map((k) => niceTop(Math.max(1, ...shown.map((p) => p[k]))));
       const { g, X, Y } = plot(canvas, [0, top[0]], top[1]);
@@ -519,8 +539,8 @@ async function openExperiment() {
     name.className = "quiet";
     name.textContent = label;
     canvas.id = `chart-${c}`;
-    canvas.className = "chart";
-    canvas.setAttribute("aria-label", `${label}, לאורך הזמן`);
+    canvas.className = p.charts[c].map ? "chart map" : "chart";
+    canvas.setAttribute("aria-label", p.charts[c].map ? label : `${label}, לאורך הזמן`);
     const chart = document.createElement("div");
     chart.append(name, canvas);
     return chart;

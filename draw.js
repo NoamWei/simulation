@@ -89,6 +89,39 @@ LOOKS.orbs = {
   radius: () => 1,
 };
 
+// Experiment 011: a brain is told by three habits (brain.js) before its weights. The first one is
+// how much it flees an orb that comes at it, so the colours of Experiment 010 fit.
+LOOKS.brain = LOOKS.orbs;
+
+/** What prey do at every place around an orb that goes right: arrows, by `stepAt(dx, dy)`. */
+export function drawMap(canvas, radius, sight, stepAt) {
+  const [g, width, height] = surface(canvas), reach = radius + sight, cell = Math.min(width, height) / 2 / (reach + 0.6);
+  const cx = width / 2, cy = height / 2;
+  g.fillStyle = "#0c0c0e"; g.fillRect(0, 0, width, height);
+  g.strokeStyle = ORBS.orb; g.lineWidth = 1; g.globalAlpha = 0.45;
+  g.beginPath(); g.arc(cx, cy, reach * cell, 0, 7); g.stroke();
+  g.globalAlpha = 1;
+  g.fillStyle = ORBS.orb;
+  g.beginPath(); g.arc(cx, cy, radius * cell, 0, 7); g.fill();
+  const arrow = (x, y, dx, dy, color, thick) => { // from (x, y), y points up
+    const length = Math.hypot(dx, dy), head = Math.min(4, length * 0.6) * thick / 1.5;
+    if (length < 1) { g.fillStyle = color; g.beginPath(); g.arc(x, y, 1, 0, 7); g.fill(); return; }
+    const ux = dx / length, uy = -dy / length, tx = x + dx, ty = y - dy;
+    g.strokeStyle = color; g.lineWidth = thick; g.lineCap = "round";
+    g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty);
+    g.moveTo(tx - head * (ux - uy * 0.7), ty - head * (uy + ux * 0.7)); g.lineTo(tx, ty);
+    g.lineTo(tx - head * (ux + uy * 0.7), ty - head * (uy - ux * 0.7)); g.stroke();
+  };
+  arrow(cx - radius * cell * 0.6, cy, radius * cell * 1.2, 0, "#fff", 2.5);
+  const gap = Math.max(1, reach / 7), many = Math.floor(reach / gap);
+  for (let i = -many; i <= many; i++) for (let j = -many; j <= many; j++) {
+    const dx = i * gap, dy = j * gap, far = Math.hypot(dx, dy);
+    if (far > reach || far < radius + gap * 0.3) continue;
+    const [a, b] = stepAt(dx, dy), away = (a * dx + b * dy) / far, long = gap * cell * 0.85;
+    arrow(cx + dx * cell, cy - dy * cell, a * long, b * long, LOOKS.orbs.colors[LOOKS.orbs.level([Math.max(-1, Math.min(1, away))])], 1.5);
+  }
+}
+
 /** Orbs to scale, and around each a thin ring: from there prey sense it. */
 export function drawOrbs(g, width, size, orbs, radius, sight) {
   const cell = width / size, reach = radius + sight;
