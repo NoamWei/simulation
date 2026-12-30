@@ -3,6 +3,7 @@ import { simulate } from "./engine.js";
 
 const FRAMES = 120, SECONDS = 1.5, REMEMBERED = 8, CROWDED = 4000, WORLDS = 2;
 const TRACE_EVERY = 10; // steps between the points of the charts of Experiments 005 and 006
+const LARGE = 64; // cells; wider worlds are sent in a form that is quicker to copy
 const PAUSE = 40; // ms of computing before looking whether anyone still waits
 const round = (v, digits) => Math.round(v * 10 ** digits) / 10 ** digits;
 
@@ -90,7 +91,8 @@ class Recorded {
 
     // As on the computer: those who were born and died unseen are left out, except for the
     // children of creatures that are seen.
-    const seen = new Set(frames.flatMap((f) => f.id)), creatures = {};
+    const seen = new Set(), creatures = {};
+    for (const f of frames) for (const id of f.id) seen.add(id);
     for (const [id, c] of known) if (seen.has(id) || seen.has(c.parent)) {
       creatures[id] = {
         parent: c.parent, born: c.born, children: first.get(id) ?? 0, genes: c.genes.map((g) => round(g, 3)),
@@ -120,11 +122,22 @@ function numbersOf({ state: s }) {
 }
 
 function frameOf(sim, eaten) {
-  const s = sim.state, none = s.food.map(() => 0), meals = s.ident.map((id) => eaten?.get(id) ?? none);
+  const s = sim.state;
+  if (sim.config.world.size > LARGE) return compactFrame(s, eaten);
+  const none = s.food.map(() => 0), meals = s.ident.map((id) => eaten?.get(id) ?? none);
   return {
     step: s.step, id: s.ident.slice(), x: s.x.slice(), y: s.y.slice(), energy: s.energy.slice(),
     eaten: s.food.map((_, k) => meals.map((m) => m[k])), food: s.food.map((f) => Float32Array.from(f)),
     ...(s.digesting && { digesting: s.digesting.slice() }),
+  };
+}
+
+/** The same, for worlds of tens of thousands: numbers side by side instead of lists. */
+function compactFrame(s, eaten) {
+  return {
+    step: s.step, id: Float64Array.from(s.ident), x: Float32Array.from(s.x), y: Float32Array.from(s.y), energy: Float32Array.from(s.energy),
+    eaten: s.food.map((_, k) => Float32Array.from(s.ident, (id) => eaten?.get(id)?.[k] ?? 0)), food: s.food.map((f) => Float32Array.from(f)),
+    ...(s.digesting && { digesting: Int32Array.from(s.digesting) }),
   };
 }
 

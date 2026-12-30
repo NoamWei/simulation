@@ -604,19 +604,50 @@ class Mob extends Calls {
 // --- Experiment 009: predators and prey that see each other ----------------------------------------
 
 class Chase extends PredatorPrey {
-  /** Which of `viewed` is nearest to each of `viewers`, and the way there. Of equals, the oldest. */
+  static ROOM = 10; // for its large worlds
+
+  founders() {
+    const s = super.founders(), { world: { size }, population: { predators_side: side } } = this.config;
+    if (side > 0) for (let i = 0; i < s.ident.length; i++) if (s.genes[0][i] === PREDATOR) {
+      s.x[i] *= side / size;
+      s.y[i] *= side / size;
+    }
+    return s;
+  }
+
+  /** Which of `viewed` is nearest to each of `viewers`, and the way there. Of equals, the oldest.
+      Closest cells come first, so that a crowded world is quick to search. */
   nearest(viewers, viewed, reach, seen) {
     if (!(reach > 0) || !viewers.length || !viewed.length) return;
-    const { ident } = this.state, look = neighbourhood(this, viewed, reach, this.config.world.size);
-    for (const i of viewers) look(i, (m, dx, dy, square) => {
-      const best = seen[i];
-      if (!best || square < best.square || (square === best.square && ident[m] < ident[best.m])) seen[i] = { m, dx, dy, square };
-    });
+    const { x, y, ident } = this.state, { size } = this.config.world, r = Math.ceil(reach);
+    const first = new Int32Array(size * size + 1), members = new Int32Array(viewed.length), cells = [];
+    for (const i of viewed) first[this.cell(i) + 1]++;
+    for (let c = 0; c < size * size; c++) first[c + 1] += first[c];
+    const filled = first.slice();
+    for (const i of viewed) members[filled[this.cell(i)]++] = i;
+    const short = (d) => (d > size / 2 ? d - size : d < -size / 2 ? d + size : d); // the edges are joined
+    const near = 2 * r + 1 >= size ? Array.from({ length: size }, (_, k) => k) : Array.from({ length: 2 * r + 1 }, (_, k) => k - r);
+    for (const a of near) for (const b of near) cells.push([Math.max(Math.abs(short(a)), Math.abs(short(b))), a, b]);
+    cells.sort((one, other) => one[0] - other[0]);
+    const rings = Int32Array.from(cells, (c) => c[0]), across = Int32Array.from(cells, (c) => c[1] + size), up = Int32Array.from(cells, (c) => c[2] + size);
+    for (const i of viewers) {
+      const cx = Math.floor(x[i]), cy = Math.floor(y[i]);
+      let best = reach * reach, m = -1, wx = 0, wy = 0;
+      for (let c = 0; c < rings.length; c++) {
+        if (rings[c] > 1 && best < (rings[c] - 1) ** 2) break; // the others are at least ring - 1 cells away
+        const cell = ((cx + across[c]) % size) * size + (cy + up[c]) % size;
+        for (let k = first[cell]; k < first[cell + 1]; k++) {
+          const other = members[k], dx = short(x[other] - x[i]), dy = short(y[other] - y[i]), square = dx * dx + dy * dy;
+          if (square < best || (square === best && (m < 0 || ident[other] < ident[m]))) { best = square; m = other; wx = dx; wy = dy; }
+        }
+      }
+      if (m >= 0) seen[i] = { dx: wx, dy: wy };
+    }
   }
 
   move(now) {
     const { sight, movement, seed, world: { size } } = this.config;
-    if (sight.predator === 0 && sight.prey === 0) { super.move(now); return; }
+    if ((sight.predator === 0 && sight.prey === 0) || now < sight.opens_at) { super.move(now); return; }
     const s = this.state, [kind] = s.genes, all = Array.from(kind.keys()), seen = new Array(kind.length).fill(null);
     const prey = all.filter((i) => kind[i] === PREY), predators = all.filter((i) => kind[i] !== PREY);
     this.nearest(predators.filter((i) => s.digesting[i] === 0), prey, sight.predator, seen);
