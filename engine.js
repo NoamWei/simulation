@@ -5,7 +5,7 @@
 //
 // Neutral markers are left out: no rule reads them, and leaving them out shifts no other draw.
 
-import { WEIGHTS, habits, respond } from "./brain.js";
+import { BOOST_WEIGHTS, WEIGHTS, boostHabits, habits, respond, respondBoost } from "./brain.js";
 
 // --- Random numbers: Philox4x32-10, a function of seed, stream, step and creature ---------------
 
@@ -719,6 +719,9 @@ class Orbs extends World {
     });
   }
 
+  /** The step of prey i when it senses no orb. */
+  alone() { return [0, 0]; }
+
   /** The step of prey i, at most 1 long, because of an orb. (ox, oy) points from the orb to it. */
   reaction(i, ox, oy) {
     const [away, side] = this.state.genes, length = Math.max(1, Math.sqrt(away[i] * away[i] + side[i] * side[i]));
@@ -734,7 +737,7 @@ class Orbs extends World {
         const dx = this.short(s.x[i] - orb[0]), dy = this.short(s.y[i] - orb[1]), distance = Math.sqrt(dx * dx + dy * dy);
         if (distance > 0 && distance <= best) { best = distance; near = orb; ox = dx / distance; oy = dy / distance; }
       }
-      const [stepX, stepY] = near ? this.reaction(i, ox, oy, best, near) : [0, 0];
+      const [stepX, stepY] = near ? this.reaction(i, ox, oy, best, near) : this.alone(i);
       normal(seed, MOVE, now, s.ident[i]);
       s.x[i] = wrap(s.x[i] + (go.random_step * U + go.reaction_step * stepX), size);
       s.y[i] = wrap(s.y[i] + (go.random_step * V + go.reaction_step * stepY), size);
@@ -767,7 +770,8 @@ class Orbs extends World {
       if (!(uniform(seed, BIRTH, now, s.ident[i]) < chance)) continue;
       const ident = s.next++, child = this.inherit(s.genes.map((g) => g[i]), ident, now);
       const newborn = { ident, parent: s.ident[i], born: now, x: s.x[i], y: s.y[i], energy: 1 };
-      for (const c of COLUMNS) s[c].push(newborn[c]);
+      // What only some models have, a child takes from its parent.
+      for (const c of this.constructor.COLUMNS) s[c].push(newborn[c] ?? s[c][i]);
       child.forEach((v, k) => s.genes[k].push(v));
       births.push({ id: ident, parent: s.ident[i], born: now, genes: child });
     }
@@ -792,12 +796,13 @@ class Orbs extends World {
 // --- Experiment 011: a small neural network in every prey ---------------------------------------------
 
 class Brain extends Orbs {
+  static WEIGHTS = WEIGHTS;
   get senses() { const { distance, heading, compass } = this.config.senses; return [distance, heading, compass]; }
   shown(weights) { return habits(weights, this.senses); }
 
   founderGenes(n) {
     const { population: { initial_spread: spread }, seed } = this.config;
-    return Array.from({ length: WEIGHTS }, (_, k) => Array.from({ length: n }, (_, i) => spread * normal(seed, INIT_WEIGHT + k, 0, i)));
+    return Array.from({ length: this.constructor.WEIGHTS }, (_, k) => Array.from({ length: n }, (_, i) => spread * normal(seed, INIT_WEIGHT + k, 0, i)));
   }
 
   reaction(i, ox, oy, distance, orb) {
@@ -809,6 +814,37 @@ class Brain extends Orbs {
     const { seed, mutation: { probability, std } } = this.config;
     // A draw is always below 1, so at probability 1 there is no need for one.
     return weights.map((value, k) => (probability === 1 || uniform(seed, MUTATION_WEIGHT_OCCURS + k, now, ident) < probability ? value + std * normal(seed, MUTATION_WEIGHT + k, now, ident) : value));
+  }
+}
+
+// --- Experiment 012: a brain that can also boost a step ------------------------------------------------
+
+class Boost extends Brain {
+  static WEIGHTS = BOOST_WEIGHTS;
+  static COLUMNS = [...COLUMNS, "reserve", "boosted"]; // energy for boosts, and 1 if the last step was one
+
+  get senses() { return [...super.senses, this.config.senses.energy]; }
+  shown(weights) { return boostHabits(weights, this.senses); }
+
+  founders() {
+    const s = super.founders();
+    return { ...s, reserve: new Array(s.ident.length).fill(1), boosted: new Array(s.ident.length).fill(0) };
+  }
+
+  alone(i) {
+    const s = this.state;
+    s.reserve[i] = Math.min(1, s.reserve[i] + this.config.boost.refill);
+    s.boosted[i] = 0;
+    return [0, 0];
+  }
+
+  reaction(i, ox, oy, distance, orb) {
+    const { orbs: { radius }, movement: { sight }, boost: { factor, cost } } = this.config, s = this.state;
+    const [a, b, wants] = respondBoost(s.genes.map((g) => g[i]), ox, oy, 1 - (distance - radius) / sight, Math.cos(orb[2]), Math.sin(orb[2]), s.reserve[i], this.senses);
+    if (!wants || s.reserve[i] < cost - 1e-9) { this.alone(i); return [a, b]; }
+    s.reserve[i] = Math.max(0, s.reserve[i] - cost);
+    s.boosted[i] = 1;
+    return [factor * a, factor * b];
   }
 }
 
@@ -824,5 +860,6 @@ export const MODELS = {
   "chase": Chase,
   "orbs": Orbs,
   "brain": Brain,
+  "boost": Boost,
 };
 export const simulate = (config, state) => new MODELS[config.model](config, state);

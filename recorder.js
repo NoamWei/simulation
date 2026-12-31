@@ -65,7 +65,7 @@ class Recorded {
     const known = new Map(s.ident.map((id, i) => [id, { parent: s.parent[i], born: s.born[i], genes: s.genes.map((g) => g[i]) }]));
     const frames = [frameOf(sim, null)], happened = [[]];
     const begin = s.step;
-    const trace = ["predator-prey", "calls", "islands", "mob", "chase", "orbs", "brain"].includes(this.config.model) ? [numbersOf(sim)] : null;
+    const trace = ["predator-prey", "calls", "islands", "mob", "chase", "orbs", "brain", "boost"].includes(this.config.model) ? [numbersOf(sim)] : null;
     let starved = 0, deaths = 0;
     while (frames.length <= FRAMES && performance.now() < until && alive()) {
       const events = [];
@@ -138,6 +138,7 @@ function frameOf(sim, eaten) {
     step: s.step, id: s.ident.slice(), x: s.x.slice(), y: s.y.slice(), energy: s.energy.slice(),
     eaten: s.food.map((_, k) => meals.map((m) => m[k])), food: s.food.map((f) => Float32Array.from(f)),
     ...(s.digesting && { digesting: s.digesting.slice() }),
+    ...(s.reserve && { reserve: s.reserve.slice(), boosted: s.boosted.slice() }),
     ...(s.orbs && { orbs: s.orbs.map((orb) => orb.slice(0, 2)) }),
   };
 }
@@ -148,6 +149,7 @@ function compactFrame(s, eaten) {
     step: s.step, id: Float64Array.from(s.ident), x: Float32Array.from(s.x), y: Float32Array.from(s.y), energy: Float32Array.from(s.energy),
     eaten: s.food.map((_, k) => Float32Array.from(s.ident, (id) => eaten?.get(id)?.[k] ?? 0)), food: s.food.map((f) => Float32Array.from(f)),
     ...(s.digesting && { digesting: Int32Array.from(s.digesting) }),
+    ...(s.reserve && { reserve: Float32Array.from(s.reserve), boosted: Int32Array.from(s.boosted) }),
     ...(s.orbs && { orbs: s.orbs.map((orb) => orb.slice(0, 2)) }),
   };
 }

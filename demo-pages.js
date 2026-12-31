@@ -1,6 +1,6 @@
 // What the demo says about each experiment. The worlds themselves are in viewer/demo.py.
 // To add an experiment, add an entry to both; the older ones stay as they are.
-import { CALLS, dietColor, colorOf, KINDS, ORBS } from "./draw.js";
+import { BOOST, CALLS, dietColor, colorOf, KINDS, ORBS } from "./draw.js";
 
 const share = (all, test) => `${Math.round((100 * all.filter(test).length) / Math.max(1, all.length))}%`;
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
@@ -516,5 +516,59 @@ Object.assign(PAGES, {
       "המוח לא משתנה במהלך החיים. שום חוק לא אומר שהכדור מסוכן ולא מה לעשות לידו: מי שהמוח שלו מגיב טוב יותר שורד יותר.",
     ],
     difference: "עוד אין ניסוי מלא. זה עולם קטן לצפייה: 48 על 48 משבצות, אותו עולם של ניסוי 010. כאן לומדים לאט יותר, אז כדאי לבחור 2,000 צעדים בשנייה.",
+  },
+});
+
+/** When a brain wants to boost. Parts from 0 to 1: of one prey 0 or 1, of all prey how many do. */
+const boosting = ([, , , close, far, leaving], many) => {
+  const when = [close > 0.5 && "ממש לפני מגע", far > 0.5 && "כשכדור שמתקרב רק נכנס לטווח", leaving > 0.5 && "גם מכדור שמתרחק"].filter(Boolean);
+  if (!when.length) return many ? "רובם לא נותנים בוסט" : "לא נותן בוסט";
+  return `${many ? "רובם נותנים" : "נותן"} בוסט ${when.join(", ")}`;
+};
+const yes = (v) => (v > 0.5 ? "כן" : "לא");
+const BOOSTS = ([, , , close, far, leaving]) => [["בוסט לפני מגע", yes(close)], ["בוסט כשכדור נכנס לטווח", yes(far)], ["בוסט כשהוא מתרחק", yes(leaving)]];
+
+Object.assign(PAGES, {
+  "012": {
+    ...PAGES["011"],
+    model: "boost",
+    worlds: [
+      ["learn", "מוח עם בוסט, מתחיל בלי לדעת כלום"],
+      ["unaware", "להשוואה: המוח לא יודע כמה אנרגיה יש לו"],
+      ["free", "להשוואה: בוסט בחינם"],
+      ["none", "להשוואה: בוסט שלא עושה כלום"],
+      ["more", "כדור נוסף כל 1,000 צעדים"],
+    ],
+    charts: [
+      { map: true, label: "מה המוח עושה: כל חץ הוא הצעד של נטרף שעומד שם, כשהכדור נע ימינה. חץ צהוב ועבה: שם נותנים בוסט. זה ממוצע של 40 נטרפים מלאי אנרגיה, או המוח של היצור שבחרתם עם האנרגיה שיש לו עכשיו" },
+      { label: "איזה חלק מהנטרפים היו נותנים בוסט, עם אנרגיה מלאה: ממש לפני מגע (צהוב), כשכדור שמתקרב רק נכנס לטווח (סגול), ומכדור שמתרחק (אפור)", lines: [[9, ORBS.ignore], [8, ORBS.side], [7, BOOST.on]], range: [0, 1] },
+      ...PAGES["011"].charts.slice(1),
+    ],
+    summary: (points) => {
+      const text = PAGES["011"].summary(points);
+      return points.length && points.at(-1)[1] ? `${text} ${boosting(points.at(-1).slice(4), true)}.` : text;
+    },
+    knobs: {
+      ...PAGES["011"].knobs,
+      "boost.factor": ["כוח הבוסט", "פי כמה גדל הצעד שהמוח בוחר. 1: הבוסט לא עושה כלום"],
+      "boost.cost": ["מחיר של צעד בבוסט", "חלק מהאנרגיה המלאה. 0.1: מספיק ל-10 צעדים. 0: בחינם"],
+      "boost.refill": ["כמה אנרגיה חוזרת בצעד רגיל", "0.02: מתמלאת ב-50 צעדים. 0: לא חוזרת"],
+      "senses.energy": ["המוח יודע כמה אנרגיה יש לו", "1: כן. 0: לא"],
+    },
+    child: (genes) => `${habit(genes)}, ${boosting(genes)}`,
+    brief: (genes) => [["בריחה כשכדור מתקרב", genes[0].toFixed(2)], ["הצידה מהמסלול", genes[2].toFixed(2)]],
+    traits: (genes) => [...HABITS(genes), ...BOOSTS(genes), ["בקיצור", `${habit(genes)}, ${boosting(genes)}`]],
+    legend: `${PAGES["011"].legend} טבעת <b style="color:${BOOST.on}">צהובה</b>: הנטרף בבוסט בצעד הזה. קשת <b style="color:#5ec26a">ירוקה</b> סביב נטרף: כמה אנרגיה נשארה לו. היא מופיעה רק במהירות של עד 20 צעדים בשנייה, ורק אצל מי שלא מלא.`,
+    rules: [
+      "לכל נטרף יש רשת עצבית קטנה, כמו בניסוי 011, עם עוד מספר נכנס אחד (כמה אנרגיה יש לו) ועוד מספר יוצא אחד (בוסט). בסך הכול 43 משקלים.",
+      "כשכדור קרוב, עד 5 משבצות מהקצה שלו, הרשת בוחרת לאן לזוז, עד 0.3 משבצת. לזה נוספת תנועה אקראית קטנה.",
+      "המספר של הבוסט הוא בין 0 ל-1. מעל חצי: בוסט, והצעד שהרשת בחרה גדל פי 2. חצי ומטה: תנועה רגילה.",
+      "צעד בבוסט עולה עשירית מהאנרגיה. כל צעד רגיל מחזיר חמישים. בלי מספיק אנרגיה אין בוסט, והנטרף זז כרגיל. האנרגיה משמשת רק לבוסט, ואף אחד לא מת בגללה.",
+      PAGES["010"].rules[2],
+      PAGES["010"].rules[3],
+      "מתרבה בסיכוי של עד 2%, ופחות ככל שהעולם מתמלא. הצאצא מקבל את המשקלים של ההורה, כל אחד עם שינוי קטן, ומתחיל עם אותה כמות אנרגיה שיש להורה.",
+      "המוח לא משתנה במהלך החיים. שום חוק לא אומר מתי כדאי לתת בוסט.",
+    ],
+    difference: "עוד אין ניסוי מלא. זה עולם קטן לצפייה, אותו עולם של ניסוי 011 בתוספת הבוסט. כדי ללמוד צריך עשרות אלפי צעדים, אז כדאי לבחור 2,000 צעדים בשנייה, ואז לעבור ל-4 כדי לראות את הבוסט עצמו.",
   },
 });

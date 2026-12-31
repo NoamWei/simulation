@@ -1,6 +1,6 @@
-import { LOOKS, colorOf, drawBody, drawFood, drawMap, drawOrbs, niceTop, plot, short, stroke, surface } from "./draw.js";
+import { BOOST, LOOKS, colorOf, drawBody, drawFood, drawMap, drawOrbs, niceTop, plot, short, stroke, surface } from "./draw.js";
 import { PAGES } from "./demo-pages.js";
-import { respond } from "./brain.js";
+import { BOOST_WEIGHTS, WEIGHTS, respond, respondBoost } from "./brain.js";
 import * as source from "./source.js";
 
 const $ = (id) => document.getElementById(id);
@@ -222,6 +222,14 @@ function drawWorld() {
       g.lineWidth = close ? 2 : 1.3;
       g.beginPath(); g.arc(x, y, r * grown + g.lineWidth, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, f.energy[i] / c.threshold)); g.stroke();
     }
+    if (f.reserve && stride === 1 && f.reserve[i] < 0.999) { // energy for boosts, of whoever is not full
+      g.strokeStyle = "#5ec26a"; g.lineWidth = close ? 2 : 1.3;
+      g.beginPath(); g.arc(x, y, r * grown + g.lineWidth, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * f.reserve[i]); g.stroke();
+    }
+    if (f.boosted?.[i]) {
+      g.strokeStyle = BOOST.on; g.lineWidth = 2;
+      g.beginPath(); g.arc(x, y, r + 4, 0, 7); g.stroke();
+    }
     if (id === followed) {
       g.strokeStyle = "#fff"; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, r + 7, 0, 7); g.stroke();
@@ -244,12 +252,13 @@ function drawBrain(canvas) {
   if (mapped[0] === world && mapped[1] === mine && mapped[2] === canvas.clientWidth && now - mapped[3] < 400) return;
   mapped = [world, mine, canvas.clientWidth, now];
   const ids = mine === null ? f.id.filter((_, i) => i % Math.ceil(f.id.length / 40) === 0) : [mine];
-  const brains = ids.map((id) => world.creatures[id].genes.slice(3));
+  const boosts = page().model === "boost", energy = mine === null || !boosts ? 1 : f.reserve[f.at.get(mine)];
+  const brains = ids.map((id) => world.creatures[id].genes.slice(-(boosts ? BOOST_WEIGHTS : WEIGHTS))); // after its habits
   drawMap(canvas, world.orb_radius, world.orb_sight, (dx, dy) => {
-    const far = Math.hypot(dx, dy), close = 1 - (far - world.orb_radius) / world.orb_sight, sum = [0, 0];
+    const far = Math.hypot(dx, dy), close = 1 - (far - world.orb_radius) / world.orb_sight, sum = [0, 0, 0];
     for (const weights of brains) {
-      const [a, b] = respond(weights, dx / far, dy / far, close, 1, 0, world.senses);
-      sum[0] += a / brains.length; sum[1] += b / brains.length;
+      const [a, b, boost = 0] = boosts ? respondBoost(weights, dx / far, dy / far, close, 1, 0, energy, world.senses) : respond(weights, dx / far, dy / far, close, 1, 0, world.senses);
+      sum[0] += a / brains.length; sum[1] += b / brains.length; sum[2] += boost / brains.length;
     }
     return sum;
   });
@@ -335,12 +344,13 @@ function showCard() {
   card.style.right = left ? "6px" : "auto";
   const meter = make("div"), fill = make("i");
   meter.className = "meter";
-  fill.style.width = `${Math.min(100, 100 * f.energy[i] / c.threshold)}%`;
+  fill.style.width = `${Math.min(100, 100 * (f.reserve ? f.reserve[i] : f.energy[i] / c.threshold))}%`;
   meter.append(fill);
   const rows = (page().brief ?? page().traits)(c.genes, c);
   if (f.loudness && !c.genes[0]) rows.push(["קורא עכשיו", f.loudness[i].toFixed(2)]);
   if (f.digesting?.[i]) rows.push(["מעכל עוד", f.digesting[i]]);
-  if (page().noEnergy) meter.hidden = true;
+  if (f.reserve) rows.push(["אנרגיה לבוסט", `${Math.round(100 * f.reserve[i])}%`], ["עכשיו", f.boosted[i] ? "בבוסט" : "תנועה רגילה"]);
+  else if (page().noEnergy) meter.hidden = true;
   else rows.push(["אנרגיה", `${Math.round(100 * f.energy[i] / c.threshold)}%`]);
   text.replaceChildren(head, ...rows.map(([name, value]) => line(name, value)), meter,
     line("גיל", number(f.step - c.born)), line("צאצאים", childrenOf(c)));
@@ -375,6 +385,7 @@ function showCreature() {
     const rows = [...page().traits(c.genes, c), ["גיל", `${number(f.step - c.born)} צעדים`], ["צאצאים", childrenOf(c)]];
     if (!page().noEnergy && f.step > world.start && c.born !== f.step) rows.push(["בצעד האחרון", `${page().ate(f.eaten.map((meals) => meals[i]), c.genes)}, שילם ${c.upkeep.toFixed(3)}`]);
     if (f.digesting?.[i]) rows.push(["מעכל עוד", `${f.digesting[i]} צעדים`]);
+    if (f.reserve) rows.push(["אנרגיה לבוסט", `${Math.round(100 * f.reserve[i])}%`], ["בצעד האחרון", f.boosted[i] ? "בוסט" : "תנועה רגילה"]);
     if (f.loudness?.[i]) rows.push(["קרא עכשיו", `בעוצמה ${f.loudness[i].toFixed(2)}`]);
     for (const [name, value] of rows) list.append(make("dt", name), make("dd", value));
     $("creature").replaceChildren(...(page().noEnergy ? [] : [quiet(`אנרגיה: ${f.energy[i].toFixed(2)} מתוך ${c.threshold.toFixed(2)}`), meter]), list);
