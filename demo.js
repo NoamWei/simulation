@@ -349,7 +349,7 @@ function showCard() {
   const rows = (page().brief ?? page().traits)(c.genes, c);
   if (f.loudness && !c.genes[0]) rows.push(["קורא עכשיו", f.loudness[i].toFixed(2)]);
   if (f.digesting?.[i]) rows.push(["מעכל עוד", f.digesting[i]]);
-  if (f.reserve) rows.push(["אנרגיה לבוסט", `${Math.round(100 * f.reserve[i])}%`], ["עכשיו", f.boosted[i] ? "בבוסט" : "תנועה רגילה"]);
+  if (f.reserve) rows.push(["אנרגיה לבוסט", `${Math.round(100 * f.reserve[i])}%`], ["עכשיו", f.boosted[i] ? "בבוסט" : "תנועה רגילה"], ...(f.pause[i] ? [["לא מתרבה עוד", f.pause[i]]] : []));
   else if (page().noEnergy) meter.hidden = true;
   else rows.push(["אנרגיה", `${Math.round(100 * f.energy[i] / c.threshold)}%`]);
   text.replaceChildren(head, ...rows.map(([name, value]) => line(name, value)), meter,
@@ -385,7 +385,7 @@ function showCreature() {
     const rows = [...page().traits(c.genes, c), ["גיל", `${number(f.step - c.born)} צעדים`], ["צאצאים", childrenOf(c)]];
     if (!page().noEnergy && f.step > world.start && c.born !== f.step) rows.push(["בצעד האחרון", `${page().ate(f.eaten.map((meals) => meals[i]), c.genes)}, שילם ${c.upkeep.toFixed(3)}`]);
     if (f.digesting?.[i]) rows.push(["מעכל עוד", `${f.digesting[i]} צעדים`]);
-    if (f.reserve) rows.push(["אנרגיה לבוסט", `${Math.round(100 * f.reserve[i])}%`], ["בצעד האחרון", f.boosted[i] ? "בוסט" : "תנועה רגילה"]);
+    if (f.reserve) rows.push(["אנרגיה לבוסט", `${Math.round(100 * f.reserve[i])}%`], ["בצעד האחרון", f.boosted[i] ? "בוסט" : "תנועה רגילה"], ...(f.pause[i] ? [["לא מתרבה עוד", `${f.pause[i]} צעדים`]] : []));
     if (f.loudness?.[i]) rows.push(["קרא עכשיו", `בעוצמה ${f.loudness[i].toFixed(2)}`]);
     for (const [name, value] of rows) list.append(make("dt", name), make("dd", value));
     $("creature").replaceChildren(...(page().noEnergy ? [] : [quiet(`אנרגיה: ${f.energy[i].toFixed(2)} מתוך ${c.threshold.toFixed(2)}`), meter]), list);

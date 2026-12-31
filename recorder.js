@@ -138,7 +138,7 @@ function frameOf(sim, eaten) {
     step: s.step, id: s.ident.slice(), x: s.x.slice(), y: s.y.slice(), energy: s.energy.slice(),
     eaten: s.food.map((_, k) => meals.map((m) => m[k])), food: s.food.map((f) => Float32Array.from(f)),
     ...(s.digesting && { digesting: s.digesting.slice() }),
-    ...(s.reserve && { reserve: s.reserve.slice(), boosted: s.boosted.slice() }),
+    ...(s.reserve && { reserve: s.reserve.slice(), boosted: s.boosted.slice(), pause: s.pause.slice() }),
     ...(s.orbs && { orbs: s.orbs.map((orb) => orb.slice(0, 2)) }),
   };
 }
@@ -149,7 +149,7 @@ function compactFrame(s, eaten) {
     step: s.step, id: Float64Array.from(s.ident), x: Float32Array.from(s.x), y: Float32Array.from(s.y), energy: Float32Array.from(s.energy),
     eaten: s.food.map((_, k) => Float32Array.from(s.ident, (id) => eaten?.get(id)?.[k] ?? 0)), food: s.food.map((f) => Float32Array.from(f)),
     ...(s.digesting && { digesting: Int32Array.from(s.digesting) }),
-    ...(s.reserve && { reserve: Float32Array.from(s.reserve), boosted: Int32Array.from(s.boosted) }),
+    ...(s.reserve && { reserve: Float32Array.from(s.reserve), boosted: Int32Array.from(s.boosted), pause: Int32Array.from(s.pause) }),
     ...(s.orbs && { orbs: s.orbs.map((orb) => orb.slice(0, 2)) }),
   };
 }

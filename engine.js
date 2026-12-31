@@ -771,7 +771,7 @@ class Orbs extends World {
     const s = this.state, births = [], adults = s.ident.length, { seed, reproduction: { birth, room } } = this.config;
     const chance = birth * Math.max(0, 1 - adults / room);
     for (let i = 0; i < adults; i++) {
-      if (!(uniform(seed, BIRTH, now, s.ident[i]) < chance)) continue;
+      if (s.pause?.[i] > 0 || !(uniform(seed, BIRTH, now, s.ident[i]) < chance)) continue;
       const ident = s.next++, child = this.inherit(s.genes.map((g) => g[i]), ident, now);
       const newborn = { ident, parent: s.ident[i], born: now, x: s.x[i], y: s.y[i], energy: 1 };
       // What only some models have, a child takes from its parent.
@@ -825,29 +825,31 @@ class Brain extends Orbs {
 
 class Boost extends Brain {
   static WEIGHTS = BOOST_WEIGHTS;
-  static COLUMNS = [...COLUMNS, "reserve", "boosted"]; // energy for boosts, and 1 if the last step was one
+  static COLUMNS = [...COLUMNS, "reserve", "boosted", "pause"]; // energy for boosts, 1 if the last step was one, and steps until it may have children
 
   get senses() { return [...super.senses, this.config.senses.energy]; }
   shown(weights) { return boostHabits(weights, this.senses); }
 
   founders() {
     const s = super.founders();
-    return { ...s, reserve: new Array(s.ident.length).fill(1), boosted: new Array(s.ident.length).fill(0) };
+    return { ...s, reserve: new Array(s.ident.length).fill(1), boosted: new Array(s.ident.length).fill(0), pause: new Array(s.ident.length).fill(0) };
   }
 
   alone(i) {
     const s = this.state;
     s.reserve[i] = Math.min(1, s.reserve[i] + this.config.boost.refill);
     s.boosted[i] = 0;
+    s.pause[i] = Math.max(0, s.pause[i] - 1);
     return [0, 0];
   }
 
   reaction(i, ox, oy, distance, orb) {
-    const { orbs: { radius }, movement: { sight }, boost: { factor, cost } } = this.config, s = this.state;
+    const { orbs: { radius }, movement: { sight }, boost: { factor, cost, pause } } = this.config, s = this.state;
     const [a, b, wants] = respondBoost(s.genes.map((g) => g[i]), ox, oy, 1 - (distance - radius) / sight, Math.cos(orb[2]), Math.sin(orb[2]), s.reserve[i], this.senses);
     if (!wants || s.reserve[i] < cost - 1e-9) { this.alone(i); return [a, b]; }
     s.reserve[i] = Math.max(0, s.reserve[i] - cost);
     s.boosted[i] = 1;
+    s.pause[i] = pause;
     return [factor * a, factor * b];
   }
 }
