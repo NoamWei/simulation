@@ -5,7 +5,7 @@
 //
 // Neutral markers are left out: no rule reads them, and leaving them out shifts no other draw.
 
-import { BOOST_WEIGHTS, WEIGHTS, boostHabits, habits, respond, respondBoost } from "./brain.js";
+import { BOOST_WEIGHTS, RIVALS, WEIGHTS, boostHabits, habits, respond, respondBoost, rivalHabits, think } from "./brain.js";
 
 // --- Random numbers: Philox4x32-10, a function of seed, stream, step and creature ---------------
 
@@ -13,7 +13,7 @@ const INIT_POSITION = 0, INIT_ENERGY = 1, MOVE = 2, DEATH = 3, MUTATION_Q = 4, M
 const MUTATION_SIZE = 8, MUTATION_SIZE_OCCURS = 9, MUTATION_SPEED = 12, MUTATION_SPEED_OCCURS = 13;
 const FOOD_ARRIVES = 16, EATING_ORDER = 17, HUNT = 18;
 const FALSE_SIGHT = 19, INIT_GENE = 20, MUTATION_CALL = 24, MUTATION_CALL_OCCURS = 28, MIGRATES = 40, ATTACK = 41;
-const ORB_APPEARS = 42, ORB_HEADS = 43, ORB_TURNS = 44, BIRTH = 45, ORB_REVERSES = 50;
+const ORB_APPEARS = 42, ORB_HEADS = 43, ORB_TURNS = 44, BIRTH = 45, ORB_REVERSES = 50, FIGHT = 51;
 const INIT_WEIGHT = 1000, MUTATION_WEIGHT = 2000, MUTATION_WEIGHT_OCCURS = 3000;
 
 /** The upper 32 bits of a product of two 32-bit numbers. */
@@ -153,7 +153,7 @@ class World {
     for (let i = 0; i < s.ident.length; i++) {
       const starved = s.energy[i] <= 0;
       if (starved || uniform(this.config.seed, DEATH, now, s.ident[i]) < probability) {
-        deaths.push({ id: s.ident[i], step: now, starved: starved && !this.caught?.[i], caught: !!this.caught?.[i], age: now - s.born[i], x: s.x[i], y: s.y[i] });
+        deaths.push({ id: s.ident[i], step: now, starved: starved && !this.caught?.[i], caught: !!this.caught?.[i] && !this.lost?.[i], fought: !!this.lost?.[i], age: now - s.born[i], x: s.x[i], y: s.y[i] });
       } else {
         if (kept !== i) for (const column of columns) column[kept] = column[i];
         kept++;
@@ -167,11 +167,11 @@ class World {
     const s = this.state, births = [], adults = s.ident.length;
     for (let i = 0; i < adults; i++) {
       const genome = s.genes.map((g) => g[i]);
-      if (!(s.energy[i] >= this.threshold(genome))) continue;
+      if (!(s.energy[i] >= this.threshold(genome)) || s.pause?.[i] > 0) continue;
       s.energy[i] = (s.energy[i] - this.birthCost(genome)) / 2;
       const ident = s.next++, child = this.inherit(genome, ident, now);
       const newborn = { ident, parent: s.ident[i], born: now, x: s.x[i], y: s.y[i], energy: s.energy[i] };
-      for (const c of this.constructor.COLUMNS) s[c].push(newborn[c] ?? 0);
+      for (const c of this.constructor.COLUMNS) s[c].push(newborn[c] ?? (this.constructor.FROM_PARENT?.includes(c) ? s[c][i] : 0));
       child.forEach((v, k) => s.genes[k].push(v));
       births.push({ id: ident, parent: s.ident[i], born: now, genes: child });
     }
@@ -641,11 +641,12 @@ class Chase extends PredatorPrey {
         if (rings[c] > 1 && best < (rings[c] - 1) ** 2) break; // the others are at least ring - 1 cells away
         const cell = ((cx + across[c]) % size) * size + (cy + up[c]) % size;
         for (let k = first[cell]; k < first[cell + 1]; k++) {
+          if (members[k] === i) continue; // nobody sees itself, where viewers and viewed are of one kind
           const other = members[k], dx = short(x[other] - x[i]), dy = short(y[other] - y[i]), square = dx * dx + dy * dy;
           if (square < best || (square === best && (m < 0 || ident[other] < ident[m]))) { best = square; m = other; wx = dx; wy = dy; }
         }
       }
-      if (m >= 0) seen[i] = { dx: wx, dy: wy };
+      if (m >= 0) seen[i] = { who: m, dx: wx, dy: wy };
     }
   }
 
@@ -875,6 +876,110 @@ class Motions extends Brain {
   }
 }
 
+// --- Experiment 014: predators and prey with a brain, and fights between predators -------------------------
+
+const REST = 1e-9; // of rounding, as in Experiment 012
+
+class Rivals extends Chase {
+  static COLUMNS = [...PredatorPrey.COLUMNS, "reserve", "boosted", "pause", "hx", "hy"]; // the last two: the direction of the last step
+  static FROM_PARENT = ["reserve", "boosted", "pause"];
+
+  founderGenome() { return [PREY, ...new Array(RIVALS.WEIGHTS).fill(0)]; }
+  shown(genes) { return rivalHabits(genes); }
+
+  founders() {
+    const s = super.founders(), n = s.ident.length, { population: { initial_spread: spread }, seed } = this.config;
+    if (spread > 0) for (let k = 0; k < RIVALS.WEIGHTS; k++) for (let i = 0; i < n; i++) s.genes[k + 1][i] = spread * normal(seed, INIT_WEIGHT + k, 0, i);
+    const fill = (v) => new Array(n).fill(v);
+    return { ...s, reserve: fill(1), boosted: fill(0), pause: fill(0), hx: fill(0), hy: fill(0) };
+  }
+
+  move(now) {
+    const s = this.state, [kind] = s.genes, n = kind.length, { seed, sight, movement: go, boost, fight, world: { size } } = this.config;
+    const all = Array.from(kind.keys()), prey = all.filter((i) => kind[i] === PREY), predators = all.filter((i) => kind[i] !== PREY);
+    const other = new Array(n).fill(null), rival = new Array(n).fill(null);
+    this.nearest(predators.filter((i) => s.digesting[i] === 0), prey, sight.predator, other);
+    this.nearest(prey, predators, sight.prey, other);
+    this.nearest(predators, predators, sight.predator, rival);
+    this.attacked = new Array(n).fill(-1);
+    const { INPUTS, WEIGHTS: many } = RIVALS, inputs = new Float64Array(INPUTS), weights = new Float64Array(many);
+    const movedX = new Float64Array(n), movedY = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const hunter = kind[i] !== PREY, random = hunter ? go.predator_step : go.prey_step, m = other[i], r = rival[i];
+      normal(seed, MOVE, now, s.ident[i]);
+      let dx = random * U, dy = random * V, boosted = false;
+      if (m || r) {
+        const reach = hunter ? sight.predator : sight.prey, reaction = hunter ? go.predator_reaction : go.prey_reaction, threshold = this.threshold([kind[i]]);
+        const seen = m ?? r, far = Math.sqrt(seen.dx * seen.dx + seen.dy * seen.dy);
+        const ox = far > 0 ? -seen.dx / far : 1, oy = far > 0 ? -seen.dy / far : 0;
+        inputs.fill(0);
+        if (m) {
+          const hx = s.hx[m.who], hy = s.hy[m.who];
+          inputs[0] = 1;
+          inputs[1] = 1 - far / reach;
+          inputs[2] = hx * ox + hy * oy;
+          inputs[3] = hy * ox - hx * oy;
+        }
+        if (r) {
+          const gap = Math.sqrt(r.dx * r.dx + r.dy * r.dy), rx = gap > 0 ? -r.dx / gap : 0, ry = gap > 0 ? -r.dy / gap : 0;
+          inputs[4] = rx * ox + ry * oy;
+          inputs[5] = ry * ox - rx * oy;
+          inputs[6] = 1 - gap / reach;
+          inputs[7] = Math.min(1, Math.max(-1, (s.energy[i] - s.energy[r.who]) / threshold));
+        }
+        inputs[8] = Math.min(1, s.energy[i] / threshold);
+        inputs[9] = s.reserve[i];
+        for (let k = 0; k < many; k++) weights[k] = s.genes[k + 1][i];
+        const [a, b, wants, attacks] = think(weights, inputs);
+        boosted = wants && s.reserve[i] >= boost.cost - REST;
+        const length = boosted ? reaction * boost.factor : reaction;
+        dx += length * (a * ox - b * oy);
+        dy += length * (a * oy + b * ox);
+        if (fight.allowed === 1 && attacks && r) this.attacked[i] = r.who;
+      }
+      s.reserve[i] = boosted ? Math.max(0, s.reserve[i] - boost.cost) : Math.min(1, s.reserve[i] + boost.refill);
+      s.pause[i] = boosted ? boost.pause : Math.max(0, s.pause[i] - 1);
+      s.boosted[i] = +boosted;
+      movedX[i] = dx;
+      movedY[i] = dy;
+    }
+    for (let i = 0; i < n; i++) { // after everyone has looked at the last steps of the others
+      const dx = movedX[i], dy = movedY[i], far = Math.sqrt(dx * dx + dy * dy);
+      s.hx[i] = far > 0 ? dx / far : 0;
+      s.hy[i] = far > 0 ? dy / far : 0;
+      s.x[i] = wrap(s.x[i] + dx, size);
+      s.y[i] = wrap(s.y[i] + dy, size);
+    }
+  }
+
+  metabolize(eaten) {
+    const s = this.state, n = s.ident.length, { seed, predator, fight } = this.config, attacks = [];
+    this.attacked.forEach((r, i) => {
+      if (r < 0 || s.digesting[i] !== 0 || this.cell(i) !== this.cell(r)) return;
+      draw(seed, FIGHT, s.step + 1, s.ident[i]);
+      attacks.push([U, V, i, r]);
+    });
+    attacks.sort((one, two) => one[0] - two[0]);
+    const lost = this.lost = new Array(n).fill(false), won = new Array(n).fill(false);
+    for (const [, luck, i, r] of attacks) {
+      if (won[i] || lost[i] || won[r] || lost[r]) continue;
+      const [winner, loser] = luck < 1 / (1 + (s.energy[r] / s.energy[i]) ** fight.advantage) ? [i, r] : [r, i];
+      won[winner] = lost[loser] = true;
+      s.energy[winner] += fight.gain * s.energy[loser] - fight.cost;
+      s.energy[loser] = 0;
+    }
+    // Neither hunts in this step, which is itself counted as one of digestion.
+    for (let i = 0; i < n; i++) if (won[i]) s.digesting[i] = Math.trunc(predator.digestion) + 1; else if (lost[i]) s.digesting[i] = 1;
+    super.metabolize(eaten);
+    lost.forEach((v, i) => { if (v) { s.energy[i] = 0; this.caught[i] = true; } });
+  }
+
+  inherit([kind, ...weights], ident, now) {
+    const { seed, mutation: { probability, std } } = this.config;
+    return [kind, ...weights.map((value, k) => (probability === 1 || uniform(seed, MUTATION_WEIGHT_OCCURS + k, now, ident) < probability ? value + std * normal(seed, MUTATION_WEIGHT + k, now, ident) : value))];
+  }
+}
+
 export const MODELS = {
   "food-specialization": FoodSpecialization,
   "size-speed": SizeSpeed,
@@ -889,5 +994,6 @@ export const MODELS = {
   "brain": Brain,
   "boost": Boost,
   "motions": Motions,
+  "rivals": Rivals,
 };
 export const simulate = (config, state) => new MODELS[config.model](config, state);

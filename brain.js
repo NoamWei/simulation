@@ -76,3 +76,41 @@ export function boostHabits(weights, senses) {
   }
   return [...habits(weights, senses, full), ...told];
 }
+
+// Experiment 014, as in engine/models/rivals.py, where the inputs and the habits are explained.
+const R_IN = 10, R_HIDDEN = 4, R_OUT = 4;
+export const RIVALS = { INPUTS: R_IN, WEIGHTS: (R_IN + 1) * R_HIDDEN + (R_HIDDEN + 1) * R_OUT };
+const cells = new Float64Array(R_HIDDEN), told = new Float64Array(R_OUT);
+
+/** The arrow of the step in the creature's own axes, and whether it wants to boost and to attack. */
+export function think(weights, given) {
+  let at = 0;
+  for (let j = 0; j < R_HIDDEN; j++) {
+    let total = 0;
+    for (let k = 0; k < R_IN; k++) total += weights[at + k] * given[k];
+    cells[j] = Math.tanh(total + weights[at + R_IN]);
+    at += R_IN + 1;
+  }
+  for (let j = 0; j < R_OUT; j++) {
+    let total = 0;
+    for (let k = 0; k < R_HIDDEN; k++) total += weights[at + k] * cells[k];
+    told[j] = total + weights[at + R_HIDDEN];
+    at += R_HIDDEN + 1;
+  }
+  const length = Math.max(1, Math.sqrt(told[0] * told[0] + told[1] * told[1]));
+  return [told[0] / length, told[1] / length, told[2] > 0, told[3] > 0];
+}
+
+/** What a creature does at (dx, dy) from one of the other kind that goes right, in the axes of the world. */
+export function nearOther(weights, dx, dy, sight, food, reserve) {
+  const far = Math.hypot(dx, dy), ox = dx / far, oy = dy / far;
+  const [a, b, boosts] = think(weights, [1, 1 - far / sight, ox, -oy, 0, 0, 0, 0, food, reserve]);
+  return [a * ox - b * oy, a * oy + b * ox, boosts];
+}
+
+export function rivalHabits([kind, ...weights]) {
+  const other = (close) => think(weights, [1, close, kind ? -1 : 1, 0, 0, 0, 0, 0, 0.5, 1]);
+  const rival = (food, stronger) => think(weights, [0, 0, 0, 0, 1, 0, 0.9, stronger, food, 1]);
+  return [kind, other(0.5)[0], +other(0.9)[2], +other(0.1)[2],
+    ...(kind ? [rival(0.5, 0)[0], +rival(0.15, 0)[3], +rival(0.8, 0.4)[3], +rival(0.5, -0.4)[3]] : [0, 0, 0, 0])];
+}

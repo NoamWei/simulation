@@ -93,24 +93,28 @@ LOOKS.orbs = {
 // how much it flees an orb that comes at it, so the colours of Experiment 010 fit.
 LOOKS.brain = LOOKS.orbs;
 LOOKS.boost = LOOKS.motions = LOOKS.orbs;
+// Experiment 014: the kinds. The brains are told by the charts.
+LOOKS.rivals = LOOKS["predator-prey"];
+export const FIGHTS = { attacks: "#ff9640", weaker: "#ffd84a", stronger: "#c79bff" };
 export const BOOST = { on: "#ffe14a", far: "#b08a1e", leaving: "#ff9640" };
 
 /** What prey do at every place around an orb that goes right: arrows, by `stepAt(dx, dy)`. Its third
- * number, if any, is the part of them that boosts there: where most do, the arrow is thick and yellow. */
-export function drawMap(canvas, radius, sight, stepAt) {
+ * number, if any, is the part of them that boosts there: where most do, the arrow is thick and yellow.
+ * `color` is that of whatever stands in the middle. */
+export function drawMap(canvas, radius, sight, stepAt, color = ORBS.orb) {
   const [g, width, height] = surface(canvas), reach = radius + sight, cell = Math.min(width, height) / 2 / (reach + 0.6);
   const cx = width / 2, cy = height / 2;
   g.fillStyle = "#0c0c0e"; g.fillRect(0, 0, width, height);
-  g.strokeStyle = ORBS.orb; g.lineWidth = 1; g.globalAlpha = 0.45;
+  g.strokeStyle = color; g.lineWidth = 1; g.globalAlpha = 0.45;
   g.beginPath(); g.arc(cx, cy, reach * cell, 0, 7); g.stroke();
   g.globalAlpha = 1;
-  g.fillStyle = ORBS.orb;
+  g.fillStyle = color;
   g.beginPath(); g.arc(cx, cy, radius * cell, 0, 7); g.fill();
-  const arrow = (x, y, dx, dy, color, thick) => { // from (x, y), y points up
+  const arrow = (x, y, dx, dy, tint, thick) => { // from (x, y), y points up
     const length = Math.hypot(dx, dy), head = Math.min(4, length * 0.6) * thick / 1.5;
-    if (length < 1) { g.fillStyle = color; g.beginPath(); g.arc(x, y, 1, 0, 7); g.fill(); return; }
+    if (length < 1) { g.fillStyle = tint; g.beginPath(); g.arc(x, y, 1, 0, 7); g.fill(); return; }
     const ux = dx / length, uy = -dy / length, tx = x + dx, ty = y - dy;
-    g.strokeStyle = color; g.lineWidth = thick; g.lineCap = "round";
+    g.strokeStyle = tint; g.lineWidth = thick; g.lineCap = "round";
     g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty);
     g.moveTo(tx - head * (ux - uy * 0.7), ty - head * (uy + ux * 0.7)); g.lineTo(tx, ty);
     g.lineTo(tx - head * (ux + uy * 0.7), ty - head * (uy - ux * 0.7)); g.stroke();
