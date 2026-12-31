@@ -13,7 +13,7 @@ const INIT_POSITION = 0, INIT_ENERGY = 1, MOVE = 2, DEATH = 3, MUTATION_Q = 4, M
 const MUTATION_SIZE = 8, MUTATION_SIZE_OCCURS = 9, MUTATION_SPEED = 12, MUTATION_SPEED_OCCURS = 13;
 const FOOD_ARRIVES = 16, EATING_ORDER = 17, HUNT = 18;
 const FALSE_SIGHT = 19, INIT_GENE = 20, MUTATION_CALL = 24, MUTATION_CALL_OCCURS = 28, MIGRATES = 40, ATTACK = 41;
-const ORB_APPEARS = 42, ORB_HEADS = 43, ORB_TURNS = 44, BIRTH = 45;
+const ORB_APPEARS = 42, ORB_HEADS = 43, ORB_TURNS = 44, BIRTH = 45, ORB_REVERSES = 50;
 const INIT_WEIGHT = 1000, MUTATION_WEIGHT = 2000, MUTATION_WEIGHT_OCCURS = 3000;
 
 /** The upper 32 bits of a product of two 32-bit numbers. */
@@ -728,6 +728,9 @@ class Orbs extends World {
     return [(away[i] * ox - side[i] * oy) / length, (away[i] * oy + side[i] * ox) / length];
   }
 
+  /** What else changes the heading of an orb, once the prey have moved: Experiment 013. */
+  steer() {}
+
   move(now) {
     const s = this.state, { seed, world: { size }, movement: go, orbs: { radius, speed, turn } } = this.config;
     const reach = go.sight > 0 ? radius + go.sight : 0, n = s.ident.length;
@@ -744,6 +747,7 @@ class Orbs extends World {
     }
     const steps = s.orbs.map((orb, k) => {
       orb[2] += turn * normal(seed, ORB_TURNS, now, k);
+      this.steer(orb, k, now);
       const step = [speed * Math.cos(orb[2]), speed * Math.sin(orb[2])];
       orb[0] = wrap(orb[0] + step[0], size);
       orb[1] = wrap(orb[1] + step[1], size);
@@ -848,6 +852,27 @@ class Boost extends Brain {
   }
 }
 
+// --- Experiment 013: orbs that move in different ways ----------------------------------------------------
+
+class Motions extends Brain {
+  steer(orb, k, now) {
+    const { x, y } = this.state, { seed, orbs: { curl, chase, reverse } } = this.config;
+    orb[2] += curl;
+    if (chase > 0) {
+      let best = Infinity, tx = 0, ty = 0; // the nearest prey
+      for (let i = 0; i < x.length; i++) {
+        const dx = this.short(x[i] - orb[0]), dy = this.short(y[i] - orb[1]);
+        if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; tx = dx; ty = dy; }
+      }
+      if (best > 0 && best < Infinity) {
+        const cos = Math.cos(orb[2]), sin = Math.sin(orb[2]);
+        orb[2] += Math.min(chase, Math.max(-chase, Math.atan2(cos * ty - sin * tx, cos * tx + sin * ty)));
+      }
+    }
+    if (reverse > 0 && uniform(seed, ORB_REVERSES, now, k) < reverse) orb[2] += Math.PI;
+  }
+}
+
 export const MODELS = {
   "food-specialization": FoodSpecialization,
   "size-speed": SizeSpeed,
@@ -861,5 +886,6 @@ export const MODELS = {
   "orbs": Orbs,
   "brain": Brain,
   "boost": Boost,
+  "motions": Motions,
 };
 export const simulate = (config, state) => new MODELS[config.model](config, state);

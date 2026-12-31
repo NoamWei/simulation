@@ -92,7 +92,7 @@ LOOKS.orbs = {
 // Experiment 011: a brain is told by three habits (brain.js) before its weights. The first one is
 // how much it flees an orb that comes at it, so the colours of Experiment 010 fit.
 LOOKS.brain = LOOKS.orbs;
-LOOKS.boost = LOOKS.orbs;
+LOOKS.boost = LOOKS.motions = LOOKS.orbs;
 export const BOOST = { on: "#ffe14a", far: "#b08a1e", leaving: "#ff9640" };
 
 /** What prey do at every place around an orb that goes right: arrows, by `stepAt(dx, dy)`. Its third

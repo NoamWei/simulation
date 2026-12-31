@@ -1,7 +1,7 @@
 // Keeps the whole app on the phone, so that it opens without a network. VERSION and FILES are
 // filled in by phone_app.py. Another version is stored beside this one and used from the next
 // opening, so that files of two versions never meet.
-const VERSION = "712e57b2372cf4ac", FILES = ["./", "./brain.js", "./demo-pages.js", "./demo.js", "./draw.js", "./engine.js", "./icon-180.png", "./icon-192.png", "./icon-512.png", "./manifest.json", "./recorder.js", "./source.js", "./style.css", "./worker.js", "./worlds.json"];
+const VERSION = "1d186072ac3b80dd", FILES = ["./", "./brain.js", "./demo-pages.js", "./demo.js", "./draw.js", "./engine.js", "./icon-180.png", "./icon-192.png", "./icon-512.png", "./manifest.json", "./recorder.js", "./source.js", "./style.css", "./worker.js", "./worlds.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(VERSION).then((store) => store.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))));
