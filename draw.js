@@ -92,8 +92,11 @@ LOOKS.orbs = {
 // Experiment 011: a brain is told by three habits (brain.js) before its weights. The first one is
 // how much it flees an orb that comes at it, so the colours of Experiment 010 fit.
 LOOKS.brain = LOOKS.orbs;
+LOOKS.boost = LOOKS.motions = LOOKS.orbs;
+export const BOOST = { on: "#ffe14a", far: "#b08a1e", leaving: "#ff9640" };
 
-/** What prey do at every place around an orb that goes right: arrows, by `stepAt(dx, dy)`. */
+/** What prey do at every place around an orb that goes right: arrows, by `stepAt(dx, dy)`. Its third
+ * number, if any, is the part of them that boosts there: where most do, the arrow is thick and yellow. */
 export function drawMap(canvas, radius, sight, stepAt) {
   const [g, width, height] = surface(canvas), reach = radius + sight, cell = Math.min(width, height) / 2 / (reach + 0.6);
   const cx = width / 2, cy = height / 2;
@@ -117,8 +120,8 @@ export function drawMap(canvas, radius, sight, stepAt) {
   for (let i = -many; i <= many; i++) for (let j = -many; j <= many; j++) {
     const dx = i * gap, dy = j * gap, far = Math.hypot(dx, dy);
     if (far > reach || far < radius + gap * 0.3) continue;
-    const [a, b] = stepAt(dx, dy), away = (a * dx + b * dy) / far, long = gap * cell * 0.85;
-    arrow(cx + dx * cell, cy - dy * cell, a * long, b * long, LOOKS.orbs.colors[LOOKS.orbs.level([Math.max(-1, Math.min(1, away))])], 1.5);
+    const [a, b, boosts = 0] = stepAt(dx, dy), away = (a * dx + b * dy) / far, long = gap * cell * 0.85;
+    arrow(cx + dx * cell, cy - dy * cell, a * long, b * long, boosts > 0.5 ? BOOST.on : LOOKS.orbs.colors[LOOKS.orbs.level([Math.max(-1, Math.min(1, away))])], boosts > 0.5 ? 2.5 : 1.5);
   }
 }
 
