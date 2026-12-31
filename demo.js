@@ -1,6 +1,6 @@
-import { BOOST, LOOKS, colorOf, drawBody, drawFood, drawMap, drawOrbs, niceTop, plot, short, stroke, surface } from "./draw.js";
+import { BOOST, KINDS, LOOKS, colorOf, drawBody, drawFood, drawMap, drawOrbs, niceTop, plot, short, stroke, surface } from "./draw.js";
 import { PAGES } from "./demo-pages.js";
-import { BOOST_WEIGHTS, WEIGHTS, respond, respondBoost } from "./brain.js";
+import { BOOST_WEIGHTS, RIVALS, WEIGHTS, nearOther, respond, respondBoost } from "./brain.js";
 import * as source from "./source.js";
 
 const $ = (id) => document.getElementById(id);
@@ -222,7 +222,7 @@ function drawWorld() {
       g.lineWidth = close ? 2 : 1.3;
       g.beginPath(); g.arc(x, y, r * grown + g.lineWidth, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, f.energy[i] / c.threshold)); g.stroke();
     }
-    if (f.reserve && stride === 1 && f.reserve[i] < 0.999) { // energy for boosts, of whoever is not full
+    if (f.reserve && page().noEnergy && stride === 1 && f.reserve[i] < 0.999) { // energy for boosts, of whoever is not full
       g.strokeStyle = "#5ec26a"; g.lineWidth = close ? 2 : 1.3;
       g.beginPath(); g.arc(x, y, r * grown + g.lineWidth, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * f.reserve[i]); g.stroke();
     }
@@ -264,6 +264,25 @@ function drawBrain(canvas) {
   });
 }
 
+let kindsMapped = {}; // the same for each of the two maps of Experiment 014
+/** What prey do around a predator, or predators around a prey: the followed one, or the mean of forty. */
+function drawKindMap(canvas, kind) {
+  const f = world.frames[frameNow()], now = performance.now(), i = f.at.get(followed), old = kindsMapped[kind] ?? [];
+  const mine = i !== undefined && world.creatures[followed].genes[0] === kind ? followed : null;
+  if (old[0] === world && old[1] === mine && old[2] === canvas.clientWidth && now - old[3] < 400) return;
+  kindsMapped[kind] = [world, mine, canvas.clientWidth, now];
+  const all = Array.from(f.id).filter((id) => world.creatures[id].genes[0] === kind);
+  const ids = mine === null ? all.filter((_, k) => k % Math.ceil(all.length / 40) === 0) : [mine];
+  const brains = ids.map((id) => world.creatures[id].genes.slice(-RIVALS.WEIGHTS));
+  const food = mine === null ? 0.5 : Math.min(1, f.energy[i] / world.creatures[mine].threshold), reserve = mine === null ? 1 : f.reserve[i];
+  const sight = world.sight[kind], radius = Math.min(0.3, sight / 4);
+  drawMap(canvas, radius, sight - radius, (dx, dy) => {
+    const sum = [0, 0, 0];
+    for (const weights of brains) nearOther(weights, dx, dy, sight, food, reserve).forEach((v, k) => { sum[k] += v / brains.length; });
+    return sum;
+  }, kind ? KINDS.prey : KINDS.predator);
+}
+
 /** Lines over time, and the loop that two of them draw together. */
 function drawLines() {
   const seen = page().seen ?? SEEN;
@@ -273,7 +292,7 @@ function drawLines() {
   const valueOf = (k) => (typeof k === "function" ? (p, i) => k(upTo, upTo.length - shown.length + i) : (p) => p[k]);
   page().charts.forEach((c, which) => {
     const canvas = $(`chart-${which}`);
-    if (c.map) { drawBrain(canvas); return; }
+    if (c.map) { if (c.of) drawKindMap(canvas, c.of === "prey" ? 0 : 1); else drawBrain(canvas); return; }
     if (c.loop) {
       const top = c.loop.map((k) => niceTop(Math.max(1, ...shown.map((p) => p[k]))));
       const { g, X, Y } = plot(canvas, [0, top[0]], top[1]);
@@ -344,11 +363,12 @@ function showCard() {
   card.style.right = left ? "6px" : "auto";
   const meter = make("div"), fill = make("i");
   meter.className = "meter";
-  fill.style.width = `${Math.min(100, 100 * (f.reserve ? f.reserve[i] : f.energy[i] / c.threshold))}%`;
+  fill.style.width = `${Math.min(100, 100 * (f.reserve && page().noEnergy ? f.reserve[i] : f.energy[i] / c.threshold))}%`;
   meter.append(fill);
   const rows = (page().brief ?? page().traits)(c.genes, c);
   if (f.loudness && !c.genes[0]) rows.push(["קורא עכשיו", f.loudness[i].toFixed(2)]);
   if (f.digesting?.[i]) rows.push(["מעכל עוד", f.digesting[i]]);
+  if (f.reserve && page().model === "rivals") rows.push(["אנרגיה", `${Math.round(100 * f.energy[i] / c.threshold)}%`]);
   if (f.reserve) rows.push(["אנרגיה לבוסט", `${Math.round(100 * f.reserve[i])}%`], ["עכשיו", f.boosted[i] ? "בבוסט" : "תנועה רגילה"], ...(f.pause[i] ? [["לא מתרבה עוד", f.pause[i]]] : []));
   else if (page().noEnergy) meter.hidden = true;
   else rows.push(["אנרגיה", `${Math.round(100 * f.energy[i] / c.threshold)}%`]);
@@ -373,7 +393,7 @@ function showCreature() {
     for (const id of frame.born) if (world.creatures[id].parent === followed)
       log.push(`צעד ${number(world.creatures[id].born)}: נולד לו צאצא, יצור ${id}, עם ${page().child(world.creatures[id].genes)}`);
     for (const d of frame.died) if (d.id === followed)
-      log.push(`צעד ${number(d.step)}: מת ${d.caught ? page().killed ?? "כי נטרף" : d.starved ? "מרעב" : "במקרה"}, בגיל ${number(d.age)} צעדים`);
+      log.push(`צעד ${number(d.step)}: מת ${d.fought ? "בקרב עם טורף אחר" : d.caught ? page().killed ?? "כי נטרף" : d.starved ? "מרעב" : "במקרה"}, בגיל ${number(d.age)} צעדים`);
   }
   logged = Math.max(logged, f.step);
   if (i === undefined) $("creature").replaceChildren(quiet("היצור הזה כבר לא חי. לחצו על יצור אחר כדי לעקוב אחריו."));

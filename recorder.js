@@ -65,7 +65,7 @@ class Recorded {
     const known = new Map(s.ident.map((id, i) => [id, { parent: s.parent[i], born: s.born[i], genes: s.genes.map((g) => g[i]) }]));
     const frames = [frameOf(sim, null)], happened = [[]];
     const begin = s.step;
-    const trace = ["predator-prey", "calls", "islands", "mob", "chase", "orbs", "brain", "boost", "motions"].includes(this.config.model) ? [numbersOf(sim)] : null;
+    const trace = ["predator-prey", "calls", "islands", "mob", "chase", "orbs", "brain", "boost", "motions", "rivals"].includes(this.config.model) ? [numbersOf(sim)] : null;
     let starved = 0, deaths = 0;
     while (frames.length <= FRAMES && performance.now() < until && alive()) {
       const events = [];
@@ -108,7 +108,7 @@ class Recorded {
     return {
       start: begin, stride, crowded: sim.state.ident.length > this.crowded, crowded_at: this.crowded, deaths, starved,
       size: this.config.world.size, ...(sim.block && { block: sim.block() }), food_top: (this.config.resources?.capacity ?? 0) * 1.8,
-      ...(s.orbs && { orb_radius: this.config.orbs.radius, orb_sight: this.config.movement.sight }), ...(sim.senses && { senses: sim.senses }), creatures, frames,
+      ...(s.orbs && { orb_radius: this.config.orbs.radius, orb_sight: this.config.movement.sight }), ...(sim.senses && { senses: sim.senses }), ...(this.config.fight && { sight: [this.config.sight.prey, this.config.sight.predator] }), creatures, frames,
       ...(trace && { trace }),
     };
   }
@@ -123,6 +123,11 @@ function numbersOf(sim) {
     const told = sim.shown ? s.ident.map((_, i) => sim.shown(s.genes.map((g) => g[i]))) : null;
     const columns = told ? sim.shown(s.genes.map(() => 0)).map((_, k) => told.map((t) => t[k])) : s.genes;
     return [s.step, n, s.orbs.length, s.orbs.reduce((sum, orb) => sum + orb[3], 0), ...columns.map((g) => round(g.reduce((a, b) => a + b, 0) / Math.max(1, n), 4))];
+  }
+  if (sim.shown) { // Experiment 014: what the brains of the prey do, and then those of the predators
+    const told = s.ident.map((_, i) => sim.shown(s.genes.map((g) => g[i]))), counts = [0, 1].map((k) => told.filter((t) => t[0] === k).length);
+    const mean = (k, column) => round(told.reduce((sum, t) => sum + (t[0] === k ? t[column] : 0), 0) / Math.max(1, counts[k]), 4);
+    return [s.step, ...counts, round(s.food[0].reduce((a, b) => a + b, 0) / s.food[0].length, 4), ...[1, 2, 3].map((c) => mean(0, c)), ...[1, 2, 3, 4, 5, 6, 7].map((c) => mean(1, c))];
   }
   const predators = s.genes[0].filter((kind) => kind).length, [grass] = s.food;
   const prey = s.ident.length - predators, [kind, ...genes] = s.genes; // those of predators are left out
