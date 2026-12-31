@@ -3,7 +3,7 @@
 // at once: every open page is loaded again, so that a page never goes on with files of two versions.
 // Only a page that has been open for a while may ask to wait, because its world would be lost
 // (update.js). Pages from before update.js cannot ask, and a home screen app could stay on them for days.
-const VERSION = "d9082c28bb08c279", FILES = ["./", "./brain.js", "./demo-pages.js", "./demo.js", "./draw.js", "./engine.js", "./icon-180.png", "./icon-192.png", "./icon-512.png", "./manifest.json", "./recorder.js", "./source.js", "./style.css", "./update.js", "./worker.js", "./worlds.json"];
+const VERSION = "0d0a98b0f0560275", FILES = ["./", "./brain.js", "./demo-pages.js", "./demo.js", "./draw.js", "./engine.js", "./icon-180.png", "./icon-192.png", "./icon-512.png", "./manifest.json", "./recorder.js", "./source.js", "./style.css", "./update.js", "./worker.js", "./worlds.json"];
 const PATIENCE = 1500; // ms for a page to ask
 
 const pages = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });

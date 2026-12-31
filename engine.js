@@ -845,13 +845,20 @@ class Boost extends Brain {
   }
 
   reaction(i, ox, oy, distance, orb) {
-    const { orbs: { radius }, movement: { sight }, boost: { factor, cost, pause } } = this.config, s = this.state;
+    const { orbs: { radius }, movement: { sight }, boost: { factor, cost } } = this.config, s = this.state;
     const [a, b, wants] = respondBoost(s.genes.map((g) => g[i]), ox, oy, 1 - (distance - radius) / sight, Math.cos(orb[2]), Math.sin(orb[2]), s.reserve[i], this.senses);
     if (!wants || s.reserve[i] < cost - 1e-9) { this.alone(i); return [a, b]; }
     s.reserve[i] = Math.max(0, s.reserve[i] - cost);
     s.boosted[i] = 1;
-    s.pause[i] = pause;
+    s.pause[i] = this.pauseAt(s.step);
     return [factor * a, factor * b];
+  }
+
+  /** How long a boost stops prey from having children in the step after `step`. */
+  pauseAt(step) {
+    const { pause, pause_from: from, pause_every: every } = this.config.boost;
+    if (step < from) return 0;
+    return every === 0 ? pause : Math.min(pause, 1 + Math.floor((step - from) / every));
   }
 }
 
