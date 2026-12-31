@@ -65,7 +65,7 @@ class Recorded {
     const known = new Map(s.ident.map((id, i) => [id, { parent: s.parent[i], born: s.born[i], genes: s.genes.map((g) => g[i]) }]));
     const frames = [frameOf(sim, null)], happened = [[]];
     const begin = s.step;
-    const trace = ["predator-prey", "calls", "islands", "mob", "chase"].includes(this.config.model) ? [numbersOf(sim)] : null;
+    const trace = ["predator-prey", "calls", "islands", "mob", "chase", "orbs", "brain"].includes(this.config.model) ? [numbersOf(sim)] : null;
     let starved = 0, deaths = 0;
     while (frames.length <= FRAMES && performance.now() < until && alive()) {
       const events = [];
@@ -95,7 +95,7 @@ class Recorded {
     for (const f of frames) for (const id of f.id) seen.add(id);
     for (const [id, c] of known) if (seen.has(id) || seen.has(c.parent)) {
       creatures[id] = {
-        parent: c.parent, born: c.born, children: first.get(id) ?? 0, genes: c.genes.map((g) => round(g, 3)),
+        parent: c.parent, born: c.born, children: first.get(id) ?? 0, genes: [...(sim.shown?.(c.genes) ?? []), ...c.genes].map((g) => round(g, 3)),
         threshold: round(sim.threshold(c.genes), 3), upkeep: round(sim.upkeep(c.genes), 4),
         ...(sim.width && { width: round(sim.width(c.genes[0]), 2) }),
       };
@@ -107,14 +107,23 @@ class Recorded {
     this.keep(sim, children);
     return {
       start: begin, stride, crowded: sim.state.ident.length > this.crowded, crowded_at: this.crowded, deaths, starved,
-      size: this.config.world.size, ...(sim.block && { block: sim.block() }), food_top: this.config.resources.capacity * 1.8, creatures, frames,
+      size: this.config.world.size, ...(sim.block && { block: sim.block() }), food_top: (this.config.resources?.capacity ?? 0) * 1.8,
+      ...(s.orbs && { orb_radius: this.config.orbs.radius, orb_sight: this.config.movement.sight }), ...(sim.senses && { senses: sim.senses }), creatures, frames,
       ...(trace && { trace }),
     };
   }
 }
 
 /** Step, prey, predators, mean grass in a cell, and the mean of every gene of the prey. */
-function numbersOf({ state: s }) {
+function numbersOf(sim) {
+  const s = sim.state;
+  if (s.orbs) { // step, prey, orbs, how many they killed so far, and the mean of every gene
+    const n = s.ident.length;
+    // Of a brain, what it does is told instead of its weights.
+    const told = sim.shown ? s.ident.map((_, i) => sim.shown(s.genes.map((g) => g[i]))) : null;
+    const columns = told ? sim.shown(s.genes.map(() => 0)).map((_, k) => told.map((t) => t[k])) : s.genes;
+    return [s.step, n, s.orbs.length, s.orbs.reduce((sum, orb) => sum + orb[3], 0), ...columns.map((g) => round(g.reduce((a, b) => a + b, 0) / Math.max(1, n), 4))];
+  }
   const predators = s.genes[0].filter((kind) => kind).length, [grass] = s.food;
   const prey = s.ident.length - predators, [kind, ...genes] = s.genes; // those of predators are left out
   const means = genes.map((g) => round(g.reduce((sum, v, i) => sum + (kind[i] ? 0 : v), 0) / Math.max(1, prey), 4));
@@ -129,6 +138,7 @@ function frameOf(sim, eaten) {
     step: s.step, id: s.ident.slice(), x: s.x.slice(), y: s.y.slice(), energy: s.energy.slice(),
     eaten: s.food.map((_, k) => meals.map((m) => m[k])), food: s.food.map((f) => Float32Array.from(f)),
     ...(s.digesting && { digesting: s.digesting.slice() }),
+    ...(s.orbs && { orbs: s.orbs.map((orb) => orb.slice(0, 2)) }),
   };
 }
 
@@ -138,6 +148,7 @@ function compactFrame(s, eaten) {
     step: s.step, id: Float64Array.from(s.ident), x: Float32Array.from(s.x), y: Float32Array.from(s.y), energy: Float32Array.from(s.energy),
     eaten: s.food.map((_, k) => Float32Array.from(s.ident, (id) => eaten?.get(id)?.[k] ?? 0)), food: s.food.map((f) => Float32Array.from(f)),
     ...(s.digesting && { digesting: Int32Array.from(s.digesting) }),
+    ...(s.orbs && { orbs: s.orbs.map((orb) => orb.slice(0, 2)) }),
   };
 }
 
